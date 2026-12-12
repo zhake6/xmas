@@ -1,0 +1,1622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05020a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Merry Christmas · 可互动的粒子圣诞树</title>
+<style>
+  * { -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
+    background: #05020a; overflow: hidden; overscroll-behavior: none;
+    position: fixed; inset: 0;
+    -webkit-user-select: none; user-select: none;
+  }
+  #scene { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #scene.dragging { cursor: grabbing; }
+
+  .dock {
+    position: fixed; right: max(10px, env(safe-area-inset-right)); top: 50%;
+    transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 7px; z-index: 12;
+  }
+  .dbtn {
+    width: 46px; height: 46px; border-radius: 13px;
+    border: 1px solid rgba(255,170,215,0.22);
+    background: rgba(26,6,20,0.42);
+    color: rgba(255,214,240,0.62);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1px; padding: 0; cursor: pointer;
+    backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+    transition: color .3s, border-color .3s, background .3s, box-shadow .3s, transform .2s;
+  }
+  .dbtn .zh { font: 400 16px/1.1 "Songti SC", "STSong", "SimSun", serif; letter-spacing: 0.5px; }
+  .dbtn .en { font: 400 7px/1 system-ui, sans-serif; letter-spacing: 1.2px; opacity: .5; }
+  .dbtn:hover { color: rgba(255,236,248,0.95); border-color: rgba(255,160,210,0.55); }
+  .dbtn.active {
+    color: #fff; border-color: rgba(255,140,200,0.95);
+    background: rgba(255,70,150,0.22);
+    box-shadow: 0 0 18px rgba(255,80,170,0.45), inset 0 0 12px rgba(255,140,200,0.18);
+  }
+  .dbtn:active { transform: scale(0.94); }
+  @media (pointer: coarse) { .dbtn { width: 40px; height: 40px; border-radius: 11px; } .dbtn .zh { font-size: 14px; } .dbtn .en { display: none; } }
+  @media (max-height: 560px) { .dock { gap: 5px; } .dbtn { width: 36px; height: 36px; } }
+
+  .touchbar { display: flex; position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); gap: 8px; z-index: 10; }
+  .touchbar .tbtn { width: 36px; height: 36px; font-size: 14px; }
+  @media (pointer: coarse) { .touchbar .tbtn { width: 42px; height: 42px; font-size: 16px; } }
+  .tbtn {
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid rgba(255,150,205,0.35);
+    background: rgba(40,8,28,0.55);
+    color: rgba(255,205,232,0.9);
+    font: 400 17px/1 "Microsoft YaHei", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .tbtn:active { background: rgba(255,80,170,0.35); transform: scale(0.94); }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="dock" id="dock"></div>
+<div class="touchbar">
+  <button class="tbtn" id="btnMusic" aria-label="背景音乐">♫</button>
+  <button class="tbtn" id="btnTour" aria-label="自动巡演">▶</button>
+  <button class="tbtn" id="btnReset" aria-label="复位">↺</button>
+  <button class="tbtn" id="btnSound" aria-label="音效">♪</button>
+  <button class="tbtn" id="btnCode" aria-label="代码">&lt;/&gt;</button>
+</div>
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2;
+  var canvas = document.getElementById('scene');
+  var ctx = canvas.getContext('2d');
+  var qs = new URLSearchParams(location.search);
+  var stillT = qs.has('t') ? parseFloat(qs.get('t')) : null;
+
+  var W = 0, H = 0, DPR = 1, cx = 0, cy = 0;
+  var Ht = 0, R = 0, N = 0;
+  var px, py, pz, vx, vy, vz, tx, ty, tz, sz, col, ph, tw, flash, motes;
+  var projX, projY, projB;
+  var yaw = 0, pitch = 0, yawV = 0, pitchV = 0, zoom = 1;
+  var dragging = false, lastX = 0, lastY = 0, moved = 0;
+  var pointerX = -1e4, pointerY = -1e4, pointerOn = false;
+  var downAt = 0, charging = false, chargeAmt = 0;
+  var showCode = window.innerWidth > 620;
+  var shake = 0, waves = [];
+
+  // ---------- sound ----------
+  var AC = null, master = null, noiseBuf = null, whooshNode = null, whooshGain = null;
+  var muted = false;
+  try { muted = localStorage.getItem('xmas-muted') === '1'; } catch (e) {}
+
+  function initAudio() {
+    if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    AC = new Ctor();
+    master = AC.createGain();
+    master.gain.value = muted ? 0 : 0.5;
+    var comp = AC.createDynamicsCompressor();
+    master.connect(comp);
+    comp.connect(AC.destination);
+
+    var len = AC.sampleRate * 1.2;
+    noiseBuf = AC.createBuffer(1, len, AC.sampleRate);
+    var d = noiseBuf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+    if (musicOn) startMusic();
+  }
+
+  function setMuted(v) {
+    muted = v;
+    try { localStorage.setItem('xmas-muted', v ? '1' : '0'); } catch (e) {}
+    if (master) master.gain.setTargetAtTime(v ? 0 : 0.5, AC.currentTime, 0.02);
+  }
+
+  // bright glassy chime: a few detuned sine partials with a fast decay
+  function chime(freq, vol, dur) {
+    if (!AC || muted) return;
+    var t0 = AC.currentTime;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    g.connect(master);
+    var parts = [[1, 1], [2.01, 0.42], [2.99, 0.24], [4.21, 0.13], [5.43, 0.07]];
+    for (var i = 0; i < parts.length; i++) {
+      var o = AC.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freq * parts[i][0];
+      var gg = AC.createGain();
+      gg.gain.value = parts[i][1];
+      o.connect(gg);
+      gg.connect(g);
+      o.start(t0);
+      o.stop(t0 + dur + 0.05);
+    }
+  }
+
+  function tick(vol) {
+    if (!AC || muted || !noiseBuf) return;
+    var t0 = AC.currentTime;
+    var src = AC.createBufferSource();
+    src.buffer = noiseBuf;
+    var hp = AC.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 5200;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(vol || 0.14, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
+    src.connect(hp); hp.connect(g); g.connect(master);
+    src.start(t0); src.stop(t0 + 0.06);
+  }
+
+  function impact(power) {
+    if (!AC || muted || !noiseBuf) return;
+    var t0 = AC.currentTime;
+    var src = AC.createBufferSource();
+    src.buffer = noiseBuf;
+    var bp = AC.createBiquadFilter();
+    bp.type = 'lowpass';
+    bp.frequency.setValueAtTime(4200, t0);
+    bp.frequency.exponentialRampToValueAtTime(180, t0 + 0.55);
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.5 * power, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+    src.connect(bp); bp.connect(g); g.connect(master);
+    src.start(t0); src.stop(t0 + 0.75);
+
+    var o = AC.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150, t0);
+    o.frequency.exponentialRampToValueAtTime(42, t0 + 0.55);
+    var og = AC.createGain();
+    og.gain.setValueAtTime(0.0001, t0);
+    og.gain.exponentialRampToValueAtTime(0.42 * power, t0 + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.75);
+    o.connect(og); og.connect(master);
+    o.start(t0); o.stop(t0 + 0.8);
+  }
+
+  function chord(freqs, vol, dur, step) {
+    for (var i = 0; i < freqs.length; i++) {
+      (function (fq, i2) {
+        setTimeout(function () { chime(fq, vol, dur); }, i2 * (step || 70));
+      })(freqs[i], i);
+    }
+  }
+
+  function startWhoosh() {
+    if (!AC || muted || !noiseBuf || whooshNode) return;
+    whooshNode = AC.createBufferSource();
+    whooshNode.buffer = noiseBuf;
+    whooshNode.loop = true;
+    var bp = AC.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 900;
+    bp.Q.value = 1.1;
+    whooshGain = AC.createGain();
+    whooshGain.gain.value = 0;
+    whooshNode.connect(bp); bp.connect(whooshGain); whooshGain.connect(master);
+    whooshNode.start();
+    whooshNode._bp = bp;
+  }
+
+  function updateWhoosh(speed) {
+    if (!whooshNode || !AC) return;
+    var v = clamp(Math.abs(speed) / 1400, 0, 1);
+    whooshGain.gain.setTargetAtTime(v * 0.10, AC.currentTime, 0.06);
+    whooshNode._bp.frequency.setTargetAtTime(500 + v * 2200, AC.currentTime, 0.08);
+  }
+
+  function stopWhoosh() {
+    if (!whooshNode) return;
+    try { whooshGain.gain.setTargetAtTime(0, AC.currentTime, 0.08); whooshNode.stop(AC.currentTime + 0.3); } catch (e) {}
+    whooshNode = null;
+  }
+
+  // ---------- background music: a tiny music-box loop, synthesised on the fly ----------
+  var musicOn = true;
+  try { musicOn = localStorage.getItem('xmas-music') !== '0'; } catch (e) {}
+  var musicGain = null, musicTimer = null, musicStep = 0, musicNext = 0;
+  var BEAT = 60 / 112;
+  var LOOP = 32;                      // 8 bars of 4/4
+
+  // Jingle Bells — the chorus, harmonised I-I-I-I / IV-I-V-I
+  var C4 = 261.63, D4 = 293.66, E4 = 329.63, F4 = 349.23, G3 = 196.00, B3 = 246.94;
+  var C5 = 523.25, D5 = 587.33, E5 = 659.25, F5 = 698.46, G5 = 783.99;
+
+  var BAR_CHORDS = [
+    [C4, E4, G3], [C4, E4, G3], [C4, E4, G3], [C4, E4, G3],
+    [F4, 440.00, C4], [C4, E4, G3], [G3, B3, 293.66, F4], [C4, E4, G3]
+  ];
+
+  var MELODY = [
+    [0, E5, 1], [1, E5, 1], [2, E5, 1],
+    [4, E5, 1], [5, E5, 1], [6, E5, 1],
+    [8, E5, 1], [9, G5, 1], [10, C5, 1], [11, D5, 1],
+    [12, E5, 4],
+    [16, F5, 1], [17, F5, 1], [18, F5, 1], [19, F5, 1],
+    [20, F5, 1], [21, E5, 1], [22, E5, 1], [23, E5, 1],
+    [24, E5, 1], [25, D5, 1], [26, D5, 1], [27, E5, 1],
+    [28, D5, 2], [30, G5, 1]
+  ];
+  var melStart = [], melDur = [];
+  for (var mi0 = 0; mi0 < MELODY.length; mi0++) {
+    melStart[MELODY[mi0][0]] = MELODY[mi0][1];
+    melDur[MELODY[mi0][0]] = MELODY[mi0][2] * BEAT * 0.95;
+  }
+
+  function makeIR(seconds, decay) {
+    var len = Math.floor(AC.sampleRate * seconds);
+    var buf = AC.createBuffer(2, len, AC.sampleRate);
+    for (var ch = 0; ch < 2; ch++) {
+      var d = buf.getChannelData(ch);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+    return buf;
+  }
+
+  function bell(freq, t, dur, vel) {
+    if (!musicGain) return;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vel, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.00005, t + dur);
+    g.connect(musicGain);
+    var parts = [[1, 1], [2.0, 0.32], [3.01, 0.13], [4.2, 0.05]];
+    for (var i = 0; i < parts.length; i++) {
+      var o = AC.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freq * parts[i][0];
+      var gg = AC.createGain();
+      gg.gain.value = parts[i][1];
+      o.connect(gg);
+      gg.connect(g);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+  }
+
+  function padNote(freqs, t, dur) {
+    if (!musicGain) return;
+    for (var i = 0; i < freqs.length; i++) {
+      var o = AC.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freqs[i] * 0.5;
+      var g = AC.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.014, t + dur * 0.35);
+      g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      o.connect(g);
+      g.connect(musicGain);
+      o.start(t);
+      o.stop(t + dur + 0.1);
+    }
+  }
+
+  function playBeat(beat, t) {
+    var bar = Math.floor(beat / 4);
+    var chord = BAR_CHORDS[bar % 8];
+    if (beat % 4 === 0) {
+      padNote(chord, t, BEAT * 3.9);
+      bell(chord[0] / 2, t, 1.5, 0.05);
+    }
+    bell(chord[beat % chord.length] * 2, t, 0.55, 0.020);
+    if (melStart[beat]) bell(melStart[beat], t, melDur[beat], 0.105);
+  }
+
+  function scheduleMusic() {
+    if (!AC || !musicGain || AC.state !== 'running') return;
+    while (musicNext < AC.currentTime + 0.4) {
+      playBeat(musicStep, musicNext);
+      musicStep = (musicStep + 1) % LOOP;
+      musicNext += BEAT;
+    }
+  }
+
+  function startMusic() {
+    if (!AC || musicTimer) return;
+    if (!musicGain) {
+      musicGain = AC.createGain();
+      musicGain.gain.value = musicOn ? 0.9 : 0;
+      var conv = AC.createConvolver();
+      conv.buffer = makeIR(2.6, 2.4);
+      var wet = AC.createGain();
+      wet.gain.value = 0.5;
+      musicGain.connect(master);
+      musicGain.connect(conv);
+      conv.connect(wet);
+      wet.connect(master);
+    }
+    musicStep = 0;
+    musicNext = AC.currentTime + 0.25;
+    musicTimer = setInterval(scheduleMusic, 120);
+    scheduleMusic();
+  }
+
+  function stopMusic() {
+    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+  }
+
+  function setMusic(on) {
+    musicOn = on;
+    try { localStorage.setItem('xmas-music', on ? '1' : '0'); } catch (e) {}
+    var btn = document.getElementById('btnMusic');
+    if (btn) btn.style.opacity = on ? '1' : '0.4';
+    if (!AC) return;
+    if (on) {
+      startMusic();
+      if (musicGain) musicGain.gain.setTargetAtTime(0.9, AC.currentTime, 0.2);
+    } else {
+      if (musicGain) musicGain.gain.setTargetAtTime(0, AC.currentTime, 0.15);
+      setTimeout(stopMusic, 400);
+    }
+  }
+
+  // ---------- full-screen reaction state ----------
+  var flashAmt = 0, flashX = 0, flashY = 0, flashHue = 0, blastAmt = 0;
+  var bigWaves = [];
+  var lastTapAt = 0, lastTapX = 0, lastTapY = 0;
+
+  // pentatonic ladder: tapping higher on the tree plays a higher note
+  var SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+
+  var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  var glow = document.createElement('canvas');
+  var gctx = glow.getContext('2d');
+  var blurCanvas = document.createElement('canvas');
+  var bctx = blurCanvas.getContext('2d');
+  var GS = coarse ? 0.72 : 0.75;
+  var dprCap = 2;
+  var dprOverride = parseFloat(qs.get('dpr') || '');
+  if (!isNaN(dprOverride)) dprCap = clamp(dprOverride, 1, 3);
+  var qLevel = 1;          // 1 = full detail, used to thin out the cloud on slow devices
+  var bloomOff = false;    // drop the soft halo before dropping resolution
+  var canFilter = (function () {
+    try { ctx.filter = 'blur(2px)'; var ok = ctx.filter !== 'none' && ctx.filter !== ''; ctx.filter = 'none'; return ok; }
+    catch (e) { return false; }
+  })();
+
+  var PALETTES = [
+    ['255,234,247', '255,188,227', '255,138,203', '240,86,174', '200,106,255', '255,251,254'],
+    ['255,226,236', '255,158,180', '246,92,124', '206,32,80', '255,190,205', '255,250,252'],
+    ['255,248,226', '255,228,172', '255,200,116', '228,162,78', '255,255,244', '255,255,255'],
+    ['255,212,222', '255,124,146', '240,52,92', '188,8,54', '255,172,192', '255,246,248'],
+    ['242,244,255', '212,216,255', '178,184,242', '136,142,222', '204,224,255', '255,255,255'],
+    ['248,232,255', '218,178,255', '186,130,250', '142,82,232', '255,224,255', '255,255,255']
+  ];
+  var sprites = [];
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  function makeSprite(rgb) {
+    var s = 64;
+    var c = document.createElement('canvas');
+    c.width = c.height = s;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.15, 'rgba(' + rgb + ',0.92)');
+    grd.addColorStop(0.40, 'rgba(' + rgb + ',0.30)');
+    grd.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, s, s);
+    return c;
+  }
+
+  var gradSprites = {};
+  function radialSprite(size, stops) {
+    var c = document.createElement('canvas');
+    c.width = c.height = size;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    for (var i = 0; i < stops.length; i++) grd.addColorStop(stops[i][0], stops[i][1]);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+  function buildGradSprites() {
+    var c = document.createElement('canvas');
+    c.width = 8; c.height = 256;
+    var g = c.getContext('2d');
+    var grd = g.createLinearGradient(0, 0, 0, 256);
+    grd.addColorStop(0, '#07030d');
+    grd.addColorStop(0.45, '#0b0413');
+    grd.addColorStop(1, '#120616');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 8, 256);
+    gradSprites.bg = c;
+    gradSprites.neb = radialSprite(128, [[0, 'rgba(120,18,92,1)'], [0.55, 'rgba(60,8,70,0.32)'], [1, 'rgba(0,0,0,0)']]);
+    gradSprites.core = radialSprite(128, [[0, 'rgba(255,120,195,1)'], [0.5, 'rgba(190,40,140,0.5)'], [1, 'rgba(0,0,0,0)']]);
+    gradSprites.vig = radialSprite(128, [[0, 'rgba(0,0,0,0)'], [0.45, 'rgba(0,0,0,0.20)'], [1, 'rgba(0,0,0,0.62)']]);
+    gradSprites.flash = radialSprite(128, [[0, 'rgba(255,235,246,1)'], [0.35, 'rgba(255,150,210,0.45)'], [1, 'rgba(255,80,170,0)']]);
+    gradSprites.cursor = radialSprite(64, [[0, 'rgba(255,140,205,0.16)'], [1, 'rgba(255,120,190,0)']]);
+    gradSprites.wash = radialSprite(128, [[0, 'rgba(255,120,190,1)'], [0.6, 'rgba(220,40,130,0.42)'], [1, 'rgba(0,0,0,0)']]);
+  }
+
+  // height decides the hue: icy pale at the top, deep magenta near the ground
+  function heightColor(u) {
+    var ci = Math.round(u * 2.8 + (Math.random() - 0.5) * 1.5);
+    return clamp(ci, 0, 4);
+  }
+
+  // each branch tier tapers, then the next one flares out again
+  function tierProfile(u) {
+    var tiers = 9;
+    var tf = u * tiers;
+    var local = tf - Math.floor(tf);
+    return 1 - 0.13 * local;
+  }
+
+  function heartPoint(u) {
+    var x = 16 * Math.pow(Math.sin(u), 3);
+    var y = -(13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u));
+    return { x: x, y: y };
+  }
+
+  function build() {
+    cx = W * 0.5;
+    cy = H * coarse ? H * 0.43 : H * 0.47;
+    Ht = Math.min(coarse ? H * 0.56 : H * 0.62, coarse ? W * 1.30 : 900, 600);
+    R = Ht * 0.335;
+    var ss = clamp(Math.min(W, H) / 900, 0.6, 1.15);
+    N = coarse ? clamp(Math.round(W * H / 330), 1100, 2600) : clamp(Math.round(W * H / 430), 1600, 4200);
+
+    px = new Float32Array(N); py = new Float32Array(N); pz = new Float32Array(N);
+    vx = new Float32Array(N); vy = new Float32Array(N); vz = new Float32Array(N);
+    tx = new Float32Array(N); ty = new Float32Array(N); tz = new Float32Array(N);
+    sz = new Float32Array(N); col = new Uint8Array(N); ph = new Float32Array(N); tw = new Float32Array(N);
+    flash = new Float32Array(N);
+    projX = new Float32Array(N); projY = new Float32Array(N); projB = new Uint8Array(N);
+
+    for (var i = 0; i < N; i++) {
+      // tree: hollow-ish cone, denser near the base
+      var u = Math.sqrt(Math.random());
+      var yy = -Ht * 0.5 + Ht * u;
+      var rmax = R * Math.pow(u, 0.92) * tierProfile(u);
+      var rr = rmax * (0.55 + 0.45 * Math.pow(Math.random(), 0.6));
+      var a = Math.random() * TAU;
+      var x = Math.cos(a) * rr;
+      var z = Math.sin(a) * rr;
+
+      tx[i] = x;
+      ty[i] = yy;
+      tz[i] = z;
+
+      // they fly in from a wide cloud on load and settle into the tree
+      px[i] = x + rnd(-1, 1) * Ht * 0.9;
+      py[i] = yy + rnd(-1, 1) * Ht * 0.8;
+      pz[i] = z + rnd(-1, 1) * R * 3.0;
+      vx[i] = vy[i] = vz[i] = 0;
+
+      sz[i] = rnd(5, 12) * (0.55 + 0.75 * u) * ss;
+      col[i] = heightColor(u);
+      if (Math.random() < 0.07) { col[i] = 5; sz[i] *= 1.8; }
+      ph[i] = Math.random() * TAU;
+      tw[i] = rnd(0.7, 2.6);
+      flash[i] = Math.random() < 0.05 ? Math.random() : 0;
+    }
+
+    // slow drifting dust
+    motes = [];
+    var mc = coarse ? 45 : 90;
+    for (var m = 0; m < mc; m++) {
+      motes.push({
+        x: rnd(0, W), y: rnd(0, H), r: rnd(0.6, 1.9),
+        vy: rnd(-22, -6), vx: rnd(-6, 6), ph: rnd(0, TAU), a: rnd(0.10, 0.30)
+      });
+    }
+  }
+
+  var SHAPES = [
+    { id: 'tree', zh: '树', en: 'TREE', pal: 0, l1: '愿你牵挂的人 · 这个冬天都好', l2: '愿你心里的事 · 件件都有着落' },
+    { id: 'heart', zh: '心', en: 'HEART', pal: 1, l1: '所有心动 · 都有回音', l2: '所有期待 · 都不落空' },
+    { id: 'ring', zh: '戒', en: 'RING', pal: 2, l1: '余生很长 · 请多指教', l2: '一枚小小的圈 · 圈住往后每年' },
+    { id: 'rose', zh: '玫', en: 'ROSE', pal: 3, l1: '玫瑰到了花期 · 我很想你', l2: '花开有时 · 想你无期' },
+    { id: 'moon', zh: '月', en: 'MOON', pal: 4, l1: '今夜月色真美 · 风也温柔', l2: '想和你一起 · 看很多次月亮' },
+    { id: 'fly', zh: '蝶', en: 'WING', pal: 5, l1: '你若盛开 · 蝴蝶自来', l2: '愿你眼里有光 · 心里有人' }
+  ];
+  var shapeName = 'tree', shapeMix = 0, curPal = 0;
+
+  function shapeIndex(id) {
+    for (var i = 0; i < SHAPES.length; i++) if (SHAPES[i].id === id) return i;
+    return 0;
+  }
+
+  function shapeTargets(id) {
+    var S = Ht * 0.5;
+    for (var i = 0; i < N; i++) {
+      var t = i / N, x = 0, y = 0, z = 0;
+
+      if (id === 'tree') {
+        var u = Math.sqrt((i + 0.5) / N);
+        var a = ph[i];
+        var rmax = R * Math.pow(u, 0.92) * tierProfile(u);
+        var rr = rmax * (0.55 + 0.45 * Math.abs(Math.sin(i * 12.9898)));
+        x = Math.cos(a) * rr;
+        y = -Ht * 0.5 + Ht * u;
+        z = Math.sin(a) * rr;
+
+      } else if (id === 'heart') {
+        var hp = heartPoint(t * TAU);
+        var k = Ht / 34 * 0.92;
+        var jit = 1 + Math.sin(i * 7.13) * 0.045;
+        x = hp.x * k * jit;
+        y = hp.y * k - Ht * 0.03;
+        z = Math.sin(i * 3.7) * Ht * 0.055;
+
+      } else if (id === 'ring') {
+        var Rr = Ht * 0.30;
+        if (i % 8 === 0) {
+          var gs = Ht * 0.050;
+          var ga = Math.random() * TAU, gu = Math.random() * 2 - 1;
+          var gr = gs * (0.35 + 0.65 * Math.random());
+          x = Math.cos(ga) * gr * (1 - Math.abs(gu) * 0.5);
+          z = Math.sin(ga) * gr * (1 - Math.abs(gu) * 0.5);
+          y = -Rr - Ht * 0.075 + gu * gr * 1.5;
+        } else {
+          var th = t * TAU * 2 + ph[i] * 0.15;
+          var tube = Ht * 0.022;
+          var pa = ph[i] * 3 + t * 40;
+          var rr2 = Rr + Math.cos(pa) * tube;
+          x = Math.cos(th) * rr2;
+          y = Math.sin(th) * rr2 - Ht * 0.02;
+          z = Math.sin(pa) * tube * 1.8;
+        }
+
+      } else if (id === 'rose') {
+        var rt2 = t * TAU * 2.7;
+        var rr3 = S * 0.95 * Math.pow(t, 0.62) * (0.55 + 0.45 * Math.cos(5 * rt2));
+        var px0 = Math.cos(rt2) * rr3;
+        var py0 = Math.sin(rt2) * rr3;
+        x = px0;
+        y = py0 * 0.66 - Ht * 0.02;
+        z = -py0 * 0.70;
+
+      } else if (id === 'moon') {
+        if (i % 23 === 0) {
+          var sa = Math.random() * TAU, sr = S * (1.05 + Math.random() * 0.30);
+          x = Math.cos(sa) * sr;
+          y = Math.sin(sa) * sr * 0.85;
+          z = Math.sin(i) * Ht * 0.02;
+        } else {
+          var tries = 0, mx2 = 0, my2 = 0;
+          do {
+            mx2 = Math.random() * 2 - 1;
+            my2 = Math.random() * 2 - 1;
+            tries++;
+          } while (tries < 40 && !(mx2 * mx2 + my2 * my2 < 1 && (mx2 - 0.40) * (mx2 - 0.40) + my2 * my2 > 0.60));
+          x = mx2 * S * 0.92;
+          y = my2 * S * 0.92;
+          z = Math.cos(my2 * 1.4) * Ht * 0.035;
+        }
+
+      } else {
+        var bt = t * 12 * Math.PI;
+        var be = Math.exp(Math.cos(bt)) - 2 * Math.cos(4 * bt) - Math.pow(Math.sin(bt / 12), 5);
+        var bk = Ht / 9.6;
+        x = Math.sin(bt) * be * bk;
+        y = -Math.cos(bt) * be * bk * 0.95;
+        z = Math.sin(bt * 2) * Ht * 0.05;
+      }
+
+      tx[i] = x;
+      ty[i] = y;
+      tz[i] = z;
+    }
+  }
+
+  function recolorShape(id) {
+    for (var i = 0; i < N; i++) {
+      if (id === 'tree') {
+        var d = clamp((ty[i] + Ht * 0.5) / Ht, 0, 1);
+        col[i] = clamp(Math.round(d * 2.8 + (Math.random() - 0.5) * 1.4), 0, 4);
+      } else {
+        var r2 = Math.sqrt(tx[i] * tx[i] + ty[i] * ty[i] + tz[i] * tz[i]) / (Ht * 0.5);
+        col[i] = clamp(Math.round((1 - clamp(r2, 0, 1)) * 3.6 + (Math.random() - 0.5) * 1.2), 0, 4);
+      }
+      if (Math.random() < 0.06) col[i] = 5;
+    }
+  }
+
+  function shapeChord(idx) {
+    var base = [523.25, 587.33, 659.25, 783.99, 880, 987.77];
+    var f = base[clamp(idx, 0, 5)];
+    return [f, f * 1.25, f * 1.5, f * 2];
+  }
+
+  function applyShape(id, opts) {
+    opts = opts || {};
+    var idx = shapeIndex(id);
+    shapeName = id;
+    curPal = SHAPES[idx].pal;
+    shapeTargets(id);
+    recolorShape(id);
+    updateDock();
+
+    if (!opts.silent) {
+      for (var j = 0; j < N; j++) {
+        var dx = px[j], dy = py[j], dz = pz[j];
+        var dd = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1;
+        var pw = (240 + Math.random() * 420) / dd;
+        vx[j] += dx * pw;
+        vy[j] += dy * pw;
+        vz[j] += dz * pw;
+      }
+      flashAmt = Math.max(flashAmt, 0.45);
+      flashX = cx;
+      flashY = cy;
+      shake = Math.min(1, shake + 0.22);
+      chord(shapeChord(idx), 0.15, 1.15, 55);
+      tick(0.10);
+    }
+  }
+
+  var stars = [];
+  function buildStars() {
+    stars = [];
+    var n = coarse ? clamp(Math.round(W * H / 16000), 50, 110) : clamp(Math.round(W * H / 9000), 90, 220);
+    for (var i = 0; i < n; i++) {
+      stars.push({ x: rnd(0, W), y: rnd(0, H * 0.92), r: rnd(0.4, 1.4), ph: rnd(0, TAU), sp: rnd(0.5, 2.2), a: rnd(0.2, 0.85) });
+    }
+  }
+
+  function applySize() {
+    DPR = Math.min(window.devicePixelRatio || 1, dprCap);
+    W = canvas.clientWidth || window.innerWidth;
+    H = canvas.clientHeight || window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    glow.width = Math.round(W * GS);
+    glow.height = Math.round(H * GS);
+    blurCanvas.width = Math.max(2, Math.round(W * 0.30));
+    blurCanvas.height = Math.max(2, Math.round(H * 0.30));
+    textCache = {};
+  }
+
+  function resize() {
+    applySize();
+    build();
+    buildStars();
+    if (shapeName !== 'tree') { shapeTargets(shapeName); recolorShape(shapeName); }
+  }
+
+  // ---- pointer interaction ----
+  function toModel(mx, my) {
+    var x = (mx - cx) / zoom;
+    var y = (my - cy) / zoom;
+    var cp = Math.cos(-pitch), sp = Math.sin(-pitch);
+    var y1 = y * cp - 0 * sp;
+    var z1 = y * sp;
+    var cyw = Math.cos(-yaw), syw = Math.sin(-yaw);
+    var x1 = x * cyw - z1 * syw;
+    var z2 = x * syw + z1 * cyw;
+    return { x: x1, y: y1, z: z2 };
+  }
+
+  function burstAt(model, strength) {
+    var rad = 190;
+    for (var i = 0; i < N; i++) {
+      var dx = px[i] - model.x, dy = py[i] - model.y, dz = pz[i] - model.z;
+      var d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < rad && d > 0.001) {
+        var f = (1 - d / rad) * strength / d;
+        vx[i] += dx * f;
+        vy[i] += dy * f;
+        vz[i] += dz * f;
+      }
+    }
+    shake = Math.min(1, shake + strength * 0.006);
+  }
+
+  var pointers = new Map();
+  var pinching = false, pinchStart = 0, pinchZoom = 1;
+
+  function pointerDistance() {
+    var it = pointers.values();
+    var a = it.next().value, b = it.next().value;
+    if (!a || !b) return 0;
+    var dx = a.x - b.x, dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function noteFreq(idx) {
+    var semi = SCALE[clamp(Math.round(idx), 0, SCALE.length - 1)];
+    return 440 * Math.pow(2, semi / 12) * 2;
+  }
+
+  function pitchAt(y) {
+    var top = cy - Ht * 0.5, bot = cy + Ht * 0.5;
+    return clamp((bot - y) / (bot - top), 0, 1) * (SCALE.length - 1);
+  }
+
+  function blastAll(power) {
+    for (var i = 0; i < N; i++) {
+      var dx = px[i], dy = py[i], dz = pz[i];
+      var d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1;
+      var f = (850 + Math.random() * 950) * power / d;
+      vx[i] += dx * f;
+      vy[i] += dy * f;
+      vz[i] += dz * f;
+      if (Math.random() < 0.5) flash[i] = Math.max(flash[i], Math.random() * 1.2);
+    }
+    blastAmt = 1;
+  }
+
+  function tapAt(x, y) {
+    var m = toModel(x, y);
+    burstAt(m, 900);
+    waves.push({ x: x, y: y, t: 0, max: 0.62, r: 320 });
+    flashAmt = 0.5;
+    flashX = x;
+    flashY = y;
+    shake = Math.min(1, shake + 0.14);
+    chime(noteFreq(pitchAt(y)), 0.32, 1.05);
+    tick(0.10);
+  }
+
+  function doubleTapAt(x, y) {
+    blastAll(1.0);
+    impact(1.0);
+    chord([noteFreq(5), noteFreq(8)], 0.16, 1.4, 90);
+    bigWaves.push({ x: x, y: y, t: 0, max: 1.15, r: Math.max(W, H) * 1.2 });
+    flashAmt = 1;
+    flashX = x;
+    flashY = y;
+    shake = 1;
+  }
+
+  var chargeOsc = null, chargeGain = null;
+  function startChargeSound() {
+    if (!AC || muted || chargeOsc) return;
+    chargeOsc = AC.createOscillator();
+    chargeOsc.type = 'triangle';
+    chargeOsc.frequency.value = 90;
+    chargeGain = AC.createGain();
+    chargeGain.gain.value = 0;
+    var lp = AC.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1100;
+    chargeOsc.connect(lp);
+    lp.connect(chargeGain);
+    chargeGain.connect(master);
+    chargeOsc.start();
+  }
+  function updateChargeSound(amt) {
+    if (!chargeOsc || !AC) return;
+    var t = AC.currentTime;
+    chargeOsc.frequency.setTargetAtTime(90 + amt * 430, t, 0.06);
+    chargeGain.gain.setTargetAtTime(0.015 + amt * 0.15, t, 0.06);
+  }
+  function stopChargeSound() {
+    if (!chargeOsc) return;
+    try {
+      chargeGain.gain.setTargetAtTime(0, AC.currentTime, 0.05);
+      chargeOsc.stop(AC.currentTime + 0.25);
+    } catch (e) {}
+    chargeOsc = null;
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      pinching = true;
+      pinchStart = pointerDistance();
+      pinchZoom = zoom;
+      dragging = false;
+      charging = false;
+      chargeAmt = 0;
+      canvas.classList.remove('dragging');
+      return;
+    }
+    if (pointers.size > 2) return;
+
+    initAudio();
+    dragging = true;
+    moved = 0;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    downAt = performance.now();
+    charging = true;
+    startChargeSound();
+    pointerOn = true;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    canvas.classList.add('dragging');
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointerOn = true;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+
+    if (pinching) {
+      var d = pointerDistance();
+      if (pinchStart > 6 && d > 6) zoom = clamp(pinchZoom * (d / pinchStart), 0.55, 2.4);
+      return;
+    }
+    if (!dragging) return;
+    var dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    yawV += dx * 0.00022;
+    pitchV += dy * 0.00012;
+
+    if (!whooshNode) startWhoosh();
+    updateWhoosh((Math.abs(dx) + Math.abs(dy)) * 55);
+  });
+
+  canvas.addEventListener('pointerup', function (e) {
+    pointers.delete(e.pointerId);
+
+    if (pinching) {
+      if (pointers.size < 2) pinching = false;
+      if (pointers.size === 1 && dragging === false) {
+        // hand control back to the finger still on screen
+        var rest = pointers.values().next().value;
+        dragging = true;
+        moved = 999;
+        lastX = rest.x;
+        lastY = rest.y;
+        downAt = performance.now();
+        charging = true;
+      }
+      return;
+    }
+
+    if (!dragging) return;
+    dragging = false;
+    canvas.classList.remove('dragging');
+    stopWhoosh();
+    stopChargeSound();
+
+    var now2 = performance.now();
+    var held = now2 - downAt;
+
+    if (moved < 10) {
+      if (held > 420) {
+        // released a charge: the whole screen goes off
+        blastAll(1.35);
+        impact(1.15);
+        chord([noteFreq(0), noteFreq(4), noteFreq(7)], 0.2, 1.6, 55);
+        bigWaves.push({ x: e.clientX, y: e.clientY, t: 0, max: 1.25, r: Math.max(W, H) * 1.35 });
+        flashAmt = 1;
+        flashX = e.clientX;
+        flashY = e.clientY;
+        shake = 1;
+        lastTapAt = 0;
+      } else if (now2 - lastTapAt < 320 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 60) {
+        doubleTapAt(e.clientX, e.clientY);
+        lastTapAt = 0;
+      } else {
+        tapAt(e.clientX, e.clientY);
+        lastTapAt = now2;
+        lastTapX = e.clientX;
+        lastTapY = e.clientY;
+      }
+    }
+    charging = false;
+    chargeAmt = 0;
+    if (e.pointerType === 'touch') pointerOn = false;
+  });
+
+  canvas.addEventListener('pointercancel', function (e) {
+    pointers.delete(e.pointerId);
+    pinching = false;
+    dragging = false;
+    charging = false;
+    chargeAmt = 0;
+    stopWhoosh();
+    stopChargeSound();
+    canvas.classList.remove('dragging');
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    pointerOn = false;
+    pointerX = pointerY = -1e4;
+  });
+
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    zoom = clamp(zoom * Math.exp(-e.deltaY * 0.0012), 0.55, 2.4);
+  }, { passive: false });
+
+  window.addEventListener('keydown', function (e) {
+    initAudio();
+    if (e.code === 'Space') {
+      e.preventDefault();
+      blastAll(1.0);
+      impact(1.0);
+      bigWaves.push({ x: cx, y: cy, t: 0, max: 1.15, r: Math.max(W, H) * 1.2 });
+      flashAmt = 1;
+      flashX = cx;
+      flashY = cy;
+      shake = 1;
+    } else if (e.key === 'm' || e.key === 'M') {
+      setMuted(!muted);
+    } else if (e.key === 'b' || e.key === 'B') {
+      setMusic(!musicOn);
+    } else if (e.key === 'h' || e.key === 'H') {
+      applyShape(shapeName === 'heart' ? 'tree' : 'heart');
+    } else if (e.key >= '1' && e.key <= '6') {
+      applyShape(SHAPES[Number(e.key) - 1].id);
+    } else if (e.key === 't' || e.key === 'T') {
+      if (touring) stopTour(); else startTour();
+    } else if (e.key === 'c' || e.key === 'C') {
+      showCode = !showCode;
+    } else if (e.key === 'r' || e.key === 'R') {
+      yaw = pitch = yawV = pitchV = 0;
+      zoom = 1;
+      applyShape('tree');
+    }
+  });
+
+  function bindBtn(id, fn) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var run = function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      fn();
+    };
+    el.addEventListener('click', run);
+  }
+  // ---- the shape dock ----
+  var dockEl = document.getElementById('dock');
+  var dockBtns = [];
+
+  function buildDock() {
+    if (!dockEl) return;
+    dockEl.innerHTML = '';
+    dockBtns = [];
+    for (var i = 0; i < SHAPES.length; i++) {
+      var b = document.createElement('button');
+      b.className = 'dbtn';
+      b.setAttribute('aria-label', SHAPES[i].zh);
+      b.innerHTML = '<span class="zh">' + SHAPES[i].zh + '</span><span class="en">' + SHAPES[i].en + '</span>';
+      (function (id, btn) {
+        btn.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          initAudio();
+          applyShape(id);
+        });
+      })(SHAPES[i].id, b);
+      dockEl.appendChild(b);
+      dockBtns.push(b);
+    }
+  }
+
+  function updateDock() {
+    for (var i = 0; i < dockBtns.length; i++) {
+      if (SHAPES[i].id === shapeName) dockBtns[i].classList.add('active');
+      else dockBtns[i].classList.remove('active');
+    }
+  }
+
+  var touring = false, tourTimer = null;
+  function startTour() {
+    touring = true;
+    var stepIdx = shapeIndex(shapeName);
+    tourTimer = setInterval(function () {
+      stepIdx = (stepIdx + 1) % SHAPES.length;
+      applyShape(SHAPES[stepIdx].id);
+    }, 6500);
+  }
+  function stopTour() {
+    touring = false;
+    if (tourTimer) clearInterval(tourTimer);
+    tourTimer = null;
+  }
+
+  buildDock();
+  updateDock();
+
+  var tourBtn = document.getElementById('btnTour');
+  if (tourBtn) {
+    bindBtn('btnTour', function () {
+      initAudio();
+      if (touring) { stopTour(); tourBtn.textContent = '▶'; tourBtn.style.opacity = '1'; }
+      else { startTour(); tourBtn.textContent = '⏸'; tourBtn.style.opacity = '0.95'; }
+    });
+  }
+
+  bindBtn('btnReset', function () {
+    yaw = pitch = yawV = pitchV = 0;
+    zoom = 1;
+    applyShape('tree');
+  });
+  bindBtn('btnCode', function () {
+    showCode = !showCode;
+  });
+  var musicBtn = document.getElementById('btnMusic');
+  if (musicBtn) {
+    musicBtn.style.opacity = musicOn ? '1' : '0.4';
+    bindBtn('btnMusic', function () {
+      initAudio();
+      setMusic(!musicOn);
+    });
+  }
+
+  var soundBtn = document.getElementById('btnSound');
+  if (soundBtn) {
+    if (muted) soundBtn.style.opacity = '0.4';
+    bindBtn('btnSound', function () {
+      initAudio();
+      setMuted(!muted);
+      soundBtn.style.opacity = muted ? '0.4' : '1';
+      if (!muted) chime(noteFreq(7), 0.22, 0.7);
+    });
+  }
+
+  // ---- simulation ----
+  function step(dt, now) {
+    if (charging && !dragging) chargeAmt = Math.min(1, chargeAmt + dt * 1.6);
+    if (dragging && performance.now() - downAt > 420) chargeAmt = Math.min(1, chargeAmt + dt * 1.4);
+
+    if (chargeOsc) updateChargeSound(chargeAmt);
+
+    flashAmt *= Math.exp(-3.4 * dt);
+    blastAmt *= Math.exp(-2.3 * dt);
+    for (var bw = bigWaves.length - 1; bw >= 0; bw--) {
+      bigWaves[bw].t += dt;
+      if (bigWaves[bw].t > bigWaves[bw].max) bigWaves.splice(bw, 1);
+    }
+
+    var k = 46, damp = Math.exp(-3.6 * dt);
+
+    for (var i = 0; i < N; i++) {
+      vx[i] += (tx[i] - px[i]) * k * dt;
+      vy[i] += (ty[i] - py[i]) * k * dt;
+      vz[i] += (tz[i] - pz[i]) * k * dt;
+
+      if (charging) {
+        var cf = -chargeAmt * 26 * dt;
+        vx[i] += px[i] * cf * 0.02;
+        vy[i] += py[i] * cf * 0.02;
+      }
+
+      if (Math.random() < 0.00035) flash[i] = 1;
+      if (flash[i] > 0.001) flash[i] *= Math.exp(-3.2 * dt); else flash[i] = 0;
+
+      vx[i] *= damp; vy[i] *= damp; vz[i] *= damp;
+      px[i] += vx[i] * dt;
+      py[i] += vy[i] * dt;
+      pz[i] += vz[i] * dt;
+    }
+
+    if (pointerOn && !dragging) {
+      var m = toModel(pointerX, pointerY);
+      var rad = 78;
+      for (var j = 0; j < N; j++) {
+        var ddx = px[j] - m.x, ddy = py[j] - m.y, ddz = pz[j] - m.z;
+        var dd = Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
+        if (dd < rad && dd > 0.001) {
+          var ff = (1 - dd / rad) * 340 * dt / dd;
+          vx[j] += ddx * ff;
+          vy[j] += ddy * ff;
+          vz[j] += ddz * ff;
+        }
+      }
+    }
+
+    for (var wi = waves.length - 1; wi >= 0; wi--) {
+      waves[wi].t += dt;
+      if (waves[wi].t > waves[wi].max) waves.splice(wi, 1);
+    }
+
+    for (var mi = 0; mi < motes.length; mi++) {
+      var mo = motes[mi];
+      mo.y += mo.vy * dt;
+      mo.x += (mo.vx + Math.sin(now * 0.0006 + mo.ph) * 6) * dt;
+      if (mo.y < -12) { mo.y = H + 12; mo.x = rnd(0, W); }
+    }
+
+    shapeMix += ((shapeName === 'tree' ? 0 : 1) - shapeMix) * Math.min(1, dt * 4.5);
+    yaw += yawV;
+    pitch = clamp(pitch + pitchV, -0.5, 0.5);
+    yawV *= Math.exp(-3.4 * dt);
+    pitchV *= Math.exp(-3.4 * dt);
+    if (!dragging && Math.abs(yawV) < 0.00012) yaw += dt * 0.055;
+    shake *= Math.exp(-3.0 * dt);
+  }
+
+  // ---- rendering ----
+  var grainCanvas = null, grainPattern = null, textCache = {};
+  function makeGrain() {
+    var c = document.createElement('canvas');
+    c.width = 96; c.height = 96;
+    var g = c.getContext('2d');
+    var img = g.createImageData(96, 96);
+    for (var i = 0; i < img.data.length; i += 4) {
+      var v = 90 + Math.random() * 150;
+      img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  function render(now, dt) {
+    var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    var cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    var f = 1100;
+    var pulse = 1 + 0.012 * Math.sin(now * 0.0016);
+    var boost = 1 + chargeAmt * 0.55;
+
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.clearRect(0, 0, glow.width, glow.height);
+    gctx.globalCompositeOperation = 'lighter';
+    gctx.setTransform(GS, 0, 0, GS, 0, 0);
+
+    var drawN = Math.floor(N * qLevel);
+    for (var i = 0; i < drawN; i++) {
+      var x1 = px[i] * cosY - pz[i] * sinY;
+      var z1 = px[i] * sinY + pz[i] * cosY;
+      var y1 = py[i] * cosP - z1 * sinP;
+      var z2 = py[i] * sinP + z1 * cosP;
+
+      var sc = f / (f + z2);
+      var sxp = cx + x1 * sc * zoom;
+      var syp = cy + y1 * sc * zoom;
+
+      var depth = clamp((sc - 0.72) / 0.62, 0, 1);
+      var twk = 0.55 + 0.45 * Math.sin(now * 0.0016 * tw[i] + ph[i]);
+      var fl = flash[i];
+      var alpha = (0.16 + 0.72 * depth) * (0.35 + 0.65 * twk) * boost * (1 + fl * 2.4);
+      if (alpha <= 0.01) continue;
+
+      var size = sz[i] * sc * zoom * pulse * (0.58 + 0.42 * twk) * (1 + fl * 0.85);
+      gctx.globalAlpha = clamp(alpha, 0, 1);
+      var sp = sprites[curPal][fl > 0.25 ? 5 : col[i]];
+      gctx.drawImage(sp, sxp - size * 0.5, syp - size * 0.5, size, size);
+
+      projX[i] = sxp;
+      projY[i] = syp;
+      projB[i] = fl > 0.3 ? 2 : (alpha > 0.55 ? 1 : 0);
+    }
+
+    // drifting dust
+    for (var mi2 = 0; mi2 < motes.length; mi2++) {
+      var mo2 = motes[mi2];
+      var ma = mo2.a * (0.55 + 0.45 * Math.sin(now * 0.0014 + mo2.ph));
+      gctx.globalAlpha = clamp(ma, 0, 1);
+      var ms = mo2.r * 5;
+      gctx.drawImage(sprites[curPal][5], mo2.x - ms * 0.5, mo2.y - ms * 0.5, ms, ms);
+    }
+
+    // background
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(gradSprites.bg, 0, 0, W, H);
+
+    // stars
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var si = 0; si < stars.length; si++) {
+      var st = stars[si];
+      var twk2 = 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(now * 0.001 * st.sp + st.ph), 2);
+      ctx.globalAlpha = twk2 * st.a;
+      ctx.fillStyle = '#ffd9ee';
+      ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+
+    // nebula
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var nt = now * 0.00007;
+    var blobCount = coarse ? 2 : 3;
+    for (var bi = 0; bi < blobCount; bi++) {
+      var bx = cx + Math.cos(nt + bi * 2.1) * W * 0.16 * (bi === 0 ? 0.3 : 1);
+      var by = cy + H * 0.04 + Math.sin(nt * 0.85 + bi * 1.7) * H * 0.10;
+      var br = Math.max(W, H) * (0.30 + 0.13 * bi);
+      ctx.globalAlpha = bi === 1 ? 0.20 : 0.17;
+      ctx.drawImage(gradSprites.neb, bx - br, by - br, br * 2, br * 2);
+    }
+    ctx.restore();
+
+    // soft core glow inside the tree
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var coreR = Ht * 0.62;
+    ctx.globalAlpha = 0.10;
+    ctx.drawImage(gradSprites.core, cx - coreR, cy + Ht * 0.12 - coreR, coreR * 2, coreR * 2);
+    ctx.restore();
+
+    // bloom + sharp pass
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (!bloomOff) {
+      bctx.clearRect(0, 0, blurCanvas.width, blurCanvas.height);
+      if (canFilter) bctx.filter = 'blur(' + (1.5 + shake * 2 + blastAmt * 2).toFixed(1) + 'px)';
+      bctx.drawImage(glow, 0, 0, blurCanvas.width, blurCanvas.height);
+      if (canFilter) bctx.filter = 'none';
+      ctx.globalAlpha = canFilter ? 0.38 : 0.28;
+      ctx.drawImage(blurCanvas, 0, 0, W, H);
+    }
+    ctx.globalAlpha = 0.95;
+    ctx.drawImage(glow, 0, 0, W, H);
+    ctx.restore();
+
+    // grain
+    if (!coarse && !grainCanvas) { grainCanvas = makeGrain(); grainPattern = ctx.createPattern(grainCanvas, 'repeat'); }
+    if (grainPattern) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.035;
+      ctx.translate(-Math.random() * 96, -Math.random() * 96);
+      ctx.fillStyle = grainPattern;
+      ctx.fillRect(0, 0, W + 96, H + 96);
+      ctx.restore();
+    }
+
+    // crisp cores: keeps the cloud from reading as pure haze
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var buckets = ['rgba(255,236,250,0.16)', 'rgba(255,242,252,0.32)', 'rgba(255,252,255,0.62)'];
+    var dot = DPR > 1.5 ? 1.45 : 1.25;
+    for (var pb = 0; pb < 3; pb++) {
+      ctx.fillStyle = buckets[pb];
+      for (var di = 0; di < drawN; di++) {
+        if (projB[di] !== pb) continue;
+        ctx.fillRect(projX[di] - dot * 0.5, projY[di] - dot * 0.5, dot, dot);
+      }
+    }
+    ctx.restore();
+
+    // shockwave rings
+    if (waves.length) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var wj = 0; wj < waves.length; wj++) {
+        var wv = waves[wj];
+        var k2 = wv.t / wv.max;
+        var rad2 = 20 + wv.r * Math.pow(k2, 0.55);
+        ctx.globalAlpha = (1 - k2) * 0.55;
+        ctx.strokeStyle = 'rgba(255,150,210,1)';
+        ctx.lineWidth = 2.4 * (1 - k2) + 0.6;
+        ctx.beginPath(); ctx.arc(wv.x, wv.y, rad2, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // charge indicator under the cursor
+    if (charging && chargeAmt > 0.15) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.5 * chargeAmt;
+      ctx.strokeStyle = 'rgba(255,190,230,1)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(dragging ? lastX : pointerX, dragging ? lastY : pointerY, 26 + 44 * chargeAmt, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // cursor light
+    if (pointerOn) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(gradSprites.cursor, pointerX - 130, pointerY - 130, 260, 260);
+      ctx.restore();
+    }
+
+    // vignette
+    ctx.drawImage(gradSprites.vig, 0, 0, W, H);
+
+    // blast wash
+    if (blastAmt > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var washR = Math.max(W, H) * 0.85;
+      ctx.globalAlpha = 0.07 * blastAmt;
+      ctx.drawImage(gradSprites.wash, cx - washR, cy - washR, washR * 2, washR * 2);
+      ctx.restore();
+    }
+
+    // full-screen shockwaves
+    if (bigWaves.length) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var bwj = 0; bwj < bigWaves.length; bwj++) {
+        var bwv = bigWaves[bwj];
+        var bk = bwv.t / bwv.max;
+        var brad = 30 + bwv.r * Math.pow(bk, 0.5);
+        ctx.globalAlpha = (1 - bk) * 0.50;
+        ctx.strokeStyle = 'rgba(255,210,238,1)';
+        ctx.lineWidth = 3.2 * (1 - bk) + 0.8;
+        ctx.beginPath(); ctx.arc(bwv.x, bwv.y, brad, 0, TAU); ctx.stroke();
+
+        ctx.globalAlpha = (1 - bk) * 0.16;
+        ctx.lineWidth = 14 * (1 - bk) + 2;
+        ctx.beginPath(); ctx.arc(bwv.x, bwv.y, brad * 0.94, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    drawTopStar(now, chargeAmt);
+
+    // flash
+    if (flashAmt > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var fr = Math.max(W, H) * 0.9;
+      ctx.globalAlpha = 0.34 * flashAmt;
+      ctx.drawImage(gradSprites.flash, flashX - fr, flashY - fr, fr * 2, fr * 2);
+      ctx.restore();
+    }
+
+    drawText(now);
+    if (showCode) drawCode(now);
+    drawHints();
+  }
+
+  function drawTopStar(now, charge) {
+    var sy0 = cy - Ht * 0.515;
+    var Rr = clamp(Ht * 0.026, 8, 17);
+    var pulse2 = 0.92 + 0.12 * Math.sin(now * 0.0025) + charge * 0.18;
+
+    ctx.save();
+    ctx.globalAlpha = 1 - shapeMix * 0.92;
+    ctx.globalCompositeOperation = 'lighter';
+    var gl = ctx.createRadialGradient(cx, sy0, 0, cx, sy0, Rr * 7);
+    gl.addColorStop(0, 'rgba(255,225,242,0.50)');
+    gl.addColorStop(0.35, 'rgba(255,110,190,0.16)');
+    gl.addColorStop(1, 'rgba(255,80,170,0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(cx, sy0, Rr * 7, 0, TAU); ctx.fill();
+
+    ctx.translate(cx, sy0);
+    ctx.scale(pulse2, pulse2);
+
+    ctx.strokeStyle = 'rgba(255,200,230,0.35)';
+    ctx.lineWidth = 1.2;
+    for (var i = 0; i < 4; i++) {
+      var ang = now * 0.0004 + i * Math.PI / 2;
+      var len = Rr * (3.2 + 0.9 * Math.sin(now * 0.002 + i));
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * Rr * 1.5, Math.sin(ang) * Rr * 1.5);
+      ctx.lineTo(Math.cos(ang) * len, Math.sin(ang) * len);
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    for (var v = 0; v < 10; v++) {
+      var a2 = -Math.PI / 2 + v * Math.PI / 5;
+      var rr2 = (v % 2 === 0) ? Rr : Rr * 0.40;
+      if (v === 0) ctx.moveTo(Math.cos(a2) * rr2, Math.sin(a2) * rr2);
+      else ctx.lineTo(Math.cos(a2) * rr2, Math.sin(a2) * rr2);
+    }
+    ctx.closePath();
+    var sg = ctx.createLinearGradient(0, -Rr, 0, Rr);
+    sg.addColorStop(0, '#fffafd');
+    sg.addColorStop(0.6, '#ffd0e8');
+    sg.addColorStop(1, '#ff7cc0');
+    ctx.fillStyle = sg;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  var CODE = [
+    "const tree = new ParticleCone(60);",
+    "tree.seed(3600).glow('#ff4f96');",
+    "for (const p of tree) {",
+    "  p.twinkle(0.8 + Math.random());",
+    "  p.drift(t => noise(t) * 0.02);",
+    "}",
+    "scene.bloom({ blur: 12, mix: 0.9 });",
+    "scene.camera({ fov: 48, orbit: true });",
+    "on('click', () => tree.burst(1.0, 240));",
+    "on('hold',  () => tree.charge(1.0, 420));",
+    "console.log('Merry Christmas');",
+    "export default tree;"
+  ];
+
+  function drawCode(now) {
+    var fs = clamp(W * 0.0105, 9, 13);
+    var lh = fs * 1.62;
+    var total = 0;
+    for (var i = 0; i < CODE.length; i++) total += CODE[i].length;
+    var shown = Math.floor(clamp((now / 1000 - 0.8) * 46, 0, total));
+
+    ctx.save();
+    ctx.font = '400 ' + fs.toFixed(1) + 'px Consolas, "Cascadia Mono", monospace';
+    ctx.textBaseline = 'top';
+    var x0 = Math.max(16, W * 0.035);
+    var y0 = Math.max(16, H * 0.045);
+    var budget = shown;
+    for (var k = 0; k < CODE.length && budget > 0; k++) {
+      var line = CODE[k].slice(0, budget);
+      budget -= CODE[k].length;
+      ctx.fillStyle = 'rgba(255,150,205,0.30)';
+      ctx.fillText(line, x0, y0 + k * lh);
+    }
+    ctx.restore();
+  }
+
+  function makeTitleSprite(ts) {
+    var key = 't|' + ts.toFixed(0) + '|' + Math.round(W) + '|' + DPR.toFixed(2);
+    if (textCache[key]) return textCache[key];
+    var font = '400 ' + ts.toFixed(0) + 'px "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive';
+    ctx.save();
+    ctx.font = font;
+    var tw = ctx.measureText('Merry Christmas').width;
+    ctx.restore();
+    var pad = Math.ceil(ts * 0.85);
+    var cw = Math.ceil(tw + pad * 2), ch = Math.ceil(ts * 1.9 + pad * 2);
+    var c = document.createElement('canvas');
+    c.width = Math.ceil(cw * DPR); c.height = Math.ceil(ch * DPR);
+    var g = c.getContext('2d');
+    g.scale(DPR, DPR);
+    c._cssW = cw; c._cssH = ch;
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(255,90,170,0.85)';
+    g.shadowBlur = Math.round(ts * 0.55);
+    var tg = g.createLinearGradient(cw / 2 - ts * 2.6, 0, cw / 2 + ts * 2.6, 0);
+    tg.addColorStop(0, '#ffc7e6');
+    tg.addColorStop(0.5, '#fff6fb');
+    tg.addColorStop(1, '#ff9fd0');
+    g.fillStyle = tg;
+    g.fillText('Merry Christmas', cw / 2, ch / 2);
+    textCache[key] = c;
+    return c;
+  }
+
+  function makeLineSprite(text, size, color, weight) {
+    var key = 'l|' + weight + '|' + size.toFixed(0) + '|' + color + '|' + text + '|' + DPR.toFixed(2);
+    if (textCache[key]) return textCache[key];
+    var font = weight + ' ' + size.toFixed(0) + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.save();
+    ctx.font = font;
+    var tw = ctx.measureText(text).width;
+    ctx.restore();
+    var pad = Math.ceil(size * 0.8);
+    var cw = Math.ceil(tw + pad * 2), ch = Math.ceil(size * 2.0);
+    var c = document.createElement('canvas');
+    c.width = Math.ceil(cw * DPR); c.height = Math.ceil(ch * DPR);
+    var g = c.getContext('2d');
+    g.scale(DPR, DPR);
+    c._cssW = cw; c._cssH = ch;
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = color;
+    g.fillText(text, cw / 2, ch / 2);
+    textCache[key] = c;
+    return c;
+  }
+
+  function drawText(now) {
+    var appear = clamp((now / 1000 - 1.2) / 1.2, 0, 1);
+    if (appear <= 0.01) return;
+
+    var ts = coarse ? clamp(W * 0.085, 24, 56) : clamp(Math.min(W * 0.055, H * 0.088), 26, 68);
+    var ty = coarse ? H * 0.805 : H * 0.845;
+    var s2 = coarse ? clamp(W * 0.036, 12, 16) : clamp(W * 0.0128, 11, 16);
+    var sh = SHAPES[shapeIndex(shapeName)];
+
+    ctx.save();
+    ctx.globalAlpha = appear;
+    var tSpr = makeTitleSprite(ts);
+    ctx.drawImage(tSpr, cx - tSpr._cssW / 2, ty - tSpr._cssH / 2, tSpr._cssW, tSpr._cssH);
+
+    var l1y = ty + ts * 0.60;
+    var l2y = l1y + s2 * 1.9;
+    var s1 = makeLineSprite(sh.l1, s2, 'rgba(255,214,238,0.78)', 300);
+    ctx.drawImage(s1, cx - s1._cssW / 2, l1y - s1._cssH / 2, s1._cssW, s1._cssH);
+    var s3 = makeLineSprite(sh.l2, s2, 'rgba(255,190,226,0.50)', 300);
+    ctx.drawImage(s3, cx - s3._cssW / 2, l2y - s3._cssH / 2, s3._cssW, s3._cssH);
+    ctx.restore();
+  }
+
+  function drawHints() {
+    var fs = clamp(W * 0.0100, 9.5, 12);
+    var txt;
+    if (coarse) txt = W > 620
+      ? '轻点有铃音 · 双击全屏炸开 · 长按蓄能 · 双指缩放'
+      : '轻点铃音 · 双击炸开 · 长按蓄能';
+    else txt = W > 860
+      ? '右侧切换形态 · 轻点铃音 · 双击炸开 · 长按蓄能 · ♫ 背景音乐'
+      : '右侧切换形态 · 轻点铃音 · 双击炸开 · 长按蓄能';
+    ctx.save();
+    ctx.font = '400 ' + fs.toFixed(1) + 'px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = 'rgba(255,205,235,0.30)';
+    ctx.fillText(txt, cx, coarse ? H * 0.955 : H - 16);
+    ctx.restore();
+  }
+
+  // ---- loop ----
+  var last = 0;
+  var perfAcc = 0, perfN = 0, perfDone = false;
+  function frame(t) {
+    var dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016;
+    last = t;
+
+    if (!perfDone && t > 1200) {
+      perfAcc += dt;
+      perfN++;
+      if (perfN >= 90) {
+        var avg = perfAcc / perfN;
+        if (avg > 0.042) {
+          // really struggling: last resort, drop the resolution
+          dprCap = 1.5;
+          qLevel = 0.82;
+          applySize();
+        } else if (avg > 0.029) {
+          // mildly slow: keep the pixels, give up the halo first
+          bloomOff = true;
+          qLevel = 0.88;
+        }
+        perfDone = true;
+      }
+    }
+
+    step(dt, t);
+    render(t, dt);
+    requestAnimationFrame(frame);
+  }
+
+  // ---- boot ----
+  buildGradSprites();
+
+  for (var ps = 0; ps < PALETTES.length; ps++) {
+    var row = [];
+    for (var pc = 0; pc < PALETTES[ps].length; pc++) row.push(makeSprite(PALETTES[ps][pc]));
+    sprites.push(row);
+  }
+
+  window.addEventListener('resize', function () {
+    clearTimeout(window.__rt);
+    window.__rt = setTimeout(resize, 140);
+  });
+
+  window.__xmas = {
+    shape: function (id) { applyShape(id, { silent: true }); },
+    shapes: SHAPES.map(function (s) { return s.id; }),
+    music: function () { return { on: musicOn, step: musicStep, ctx: AC ? AC.state : 'none', gain: musicGain ? musicGain.gain.value : -1 }; }
+  };
+
+  resize();
+  if (qs.has('shape')) {
+    var wantShape = String(qs.get('shape'));
+    if (shapeIndex(wantShape) > 0 || wantShape === 'tree') {
+      shapeMix = wantShape === 'tree' ? 0 : 1;
+      applyShape(wantShape, { silent: true });
+    }
+  }
+  if (qs.has('heart')) {
+    shapeMix = 1;
+    applyShape('heart', { silent: true });
+    for (var hi = 0; hi < N; hi++) { px[hi] = tx[hi]; py[hi] = ty[hi]; pz[hi] = tz[hi]; }
+  }
+  if (stillT !== null && !isNaN(stillT)) {
+    for (var sp2 = 0; sp2 < N; sp2++) { px[sp2] = tx[sp2]; py[sp2] = ty[sp2]; pz[sp2] = tz[sp2]; }
+  }
+
+  if (stillT === null || isNaN(stillT)) {
+    requestAnimationFrame(frame);
+  } else {
+    render(stillT * 1000, 0.016);
+  }
+})();
+</script>
+</body>
+</html>
