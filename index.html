@@ -226,7 +226,7 @@
   var musicOn = true;
   try { musicOn = localStorage.getItem('xmas-music') !== '0'; } catch (e) {}
   var musicGain = null, musicTimer = null, musicStep = 0, musicNext = 0;
-  var BEAT = 60 / 112;
+  var BEAT = 60 / 126;
   var LOOP = 32;                      // 8 bars of 4/4
 
   // Jingle Bells — the chorus, harmonised I-I-I-I / IV-I-V-I
@@ -264,53 +264,75 @@
     return buf;
   }
 
-  function bell(freq, t, dur, vel) {
+  function pluck(freq, t, dur, vel, sparkle) {
     if (!musicGain) return;
     var g = AC.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vel, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(vel, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.00005, t + dur);
     g.connect(musicGain);
-    var parts = [[1, 1], [2.0, 0.32], [3.01, 0.13], [4.2, 0.05]];
-    for (var i = 0; i < parts.length; i++) {
-      var o = AC.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = freq * parts[i][0];
-      var gg = AC.createGain();
-      gg.gain.value = parts[i][1];
-      o.connect(gg);
-      gg.connect(g);
-      o.start(t);
-      o.stop(t + dur + 0.05);
-    }
+
+    var o = AC.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = freq;
+    o.connect(g);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+
+    var o2 = AC.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2;
+    var g2 = AC.createGain();
+    g2.gain.value = sparkle ? 0.22 : 0.10;
+    o2.connect(g2);
+    g2.connect(g);
+    o2.start(t);
+    o2.stop(t + dur + 0.05);
   }
 
-  function padNote(freqs, t, dur) {
+  function bass(freq, t) {
     if (!musicGain) return;
-    for (var i = 0; i < freqs.length; i++) {
-      var o = AC.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = freqs[i] * 0.5;
-      var g = AC.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.014, t + dur * 0.35);
-      g.gain.linearRampToValueAtTime(0.0001, t + dur);
-      o.connect(g);
-      g.connect(musicGain);
-      o.start(t);
-      o.stop(t + dur + 0.1);
-    }
+    var o = AC.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.00005, t + 0.34);
+    o.connect(g);
+    g.connect(musicGain);
+    o.start(t);
+    o.stop(t + 0.4);
+  }
+
+  function shaker(t) {
+    if (!AC || !noiseBuf || !musicGain) return;
+    var src = AC.createBufferSource();
+    src.buffer = noiseBuf;
+    var hp = AC.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 6200;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.010, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(musicGain);
+    src.start(t);
+    src.stop(t + 0.08);
   }
 
   function playBeat(beat, t) {
     var bar = Math.floor(beat / 4);
     var chord = BAR_CHORDS[bar % 8];
-    if (beat % 4 === 0) {
-      padNote(chord, t, BEAT * 3.9);
-      bell(chord[0] / 2, t, 1.5, 0.05);
+    var inBar = beat % 4;
+
+    if (inBar === 0 || inBar === 2) bass(chord[0] / 2, t);
+    if (inBar === 1 || inBar === 3) {
+      for (var ci = 0; ci < chord.length; ci++) pluck(chord[ci] * 2, t + ci * 0.014, 0.24, 0.017, false);
     }
-    bell(chord[beat % chord.length] * 2, t, 0.55, 0.020);
-    if (melStart[beat]) bell(melStart[beat], t, melDur[beat], 0.105);
+    shaker(t + BEAT * 0.5);
+    if (melStart[beat]) pluck(melStart[beat], t, melDur[beat] + 0.12, 0.12, true);
   }
 
   function scheduleMusic() {
@@ -327,11 +349,15 @@
     if (!musicGain) {
       musicGain = AC.createGain();
       musicGain.gain.value = musicOn ? 0.9 : 0;
+      var lp = AC.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 4200;
+      musicGain.connect(lp);
+      lp.connect(master);
       var conv = AC.createConvolver();
-      conv.buffer = makeIR(2.6, 2.4);
+      conv.buffer = makeIR(1.7, 3.2);
       var wet = AC.createGain();
-      wet.gain.value = 0.5;
-      musicGain.connect(master);
+      wet.gain.value = 0.30;
       musicGain.connect(conv);
       conv.connect(wet);
       wet.connect(master);
