@@ -100,7 +100,7 @@
     if (!Ctor) return;
     AC = new Ctor();
     master = AC.createGain();
-    master.gain.value = muted ? 0 : 0.5;
+    master.gain.value = muted ? 0 : 0.6;
     var comp = AC.createDynamicsCompressor();
     master.connect(comp);
     comp.connect(AC.destination);
@@ -116,7 +116,7 @@
   function setMuted(v) {
     muted = v;
     try { localStorage.setItem('xmas-muted', v ? '1' : '0'); } catch (e) {}
-    if (master) master.gain.setTargetAtTime(v ? 0 : 0.5, AC.currentTime, 0.02);
+    if (master) master.gain.setTargetAtTime(v ? 0 : 0.6, AC.currentTime, 0.02);
   }
 
   // bright glassy chime: a few detuned sine partials with a fast decay
@@ -297,7 +297,7 @@
     o.frequency.value = freq;
     var g = AC.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.07, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.20, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.00005, t + 0.34);
     o.connect(g);
     g.connect(musicGain);
@@ -305,21 +305,28 @@
     o.stop(t + 0.4);
   }
 
-  function shaker(t) {
+  // sleigh bells: a cluster of tiny metallic ticks
+  function jingle(t, vel, spread) {
     if (!AC || !noiseBuf || !musicGain) return;
-    var src = AC.createBufferSource();
-    src.buffer = noiseBuf;
-    var hp = AC.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 6200;
-    var g = AC.createGain();
-    g.gain.setValueAtTime(0.010, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-    src.connect(hp);
-    hp.connect(g);
-    g.connect(musicGain);
-    src.start(t);
-    src.stop(t + 0.08);
+    var n = spread || 2;
+    for (var i = 0; i < n; i++) {
+      var tt = t + i * (0.012 + Math.random() * 0.018);
+      var src = AC.createBufferSource();
+      src.buffer = noiseBuf;
+      src.playbackRate.value = 1.1 + Math.random() * 0.7;
+      var bp = AC.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 3800 + Math.random() * 2600;
+      bp.Q.value = 2.4;
+      var g = AC.createGain();
+      g.gain.setValueAtTime(vel * (0.7 + Math.random() * 0.6), tt);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.09);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(musicGain);
+      src.start(tt);
+      src.stop(tt + 0.14);
+    }
   }
 
   function playBeat(beat, t) {
@@ -329,10 +336,15 @@
 
     if (inBar === 0 || inBar === 2) bass(chord[0] / 2, t);
     if (inBar === 1 || inBar === 3) {
-      for (var ci = 0; ci < chord.length; ci++) pluck(chord[ci] * 2, t + ci * 0.014, 0.24, 0.017, false);
+      for (var ci = 0; ci < chord.length; ci++) pluck(chord[ci] * 2, t + ci * 0.014, 0.24, 0.050, false);
     }
-    shaker(t + BEAT * 0.5);
-    if (melStart[beat]) pluck(melStart[beat], t, melDur[beat] + 0.12, 0.12, true);
+
+    // sleigh bells on every eighth, heavier on the downbeat
+    if (inBar === 0) jingle(t, 0.16, 3);
+    else jingle(t, 0.075, 2);
+    jingle(t + BEAT * 0.5, 0.055, 2);
+
+    if (melStart[beat]) pluck(melStart[beat], t, melDur[beat] + 0.12, 0.34, true);
   }
 
   function scheduleMusic() {
@@ -348,7 +360,7 @@
     if (!AC || musicTimer) return;
     if (!musicGain) {
       musicGain = AC.createGain();
-      musicGain.gain.value = musicOn ? 0.9 : 0;
+      musicGain.gain.value = musicOn ? 1.1 : 0;
       var lp = AC.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 4200;
@@ -380,7 +392,7 @@
     if (!AC) return;
     if (on) {
       startMusic();
-      if (musicGain) musicGain.gain.setTargetAtTime(0.9, AC.currentTime, 0.2);
+      if (musicGain) musicGain.gain.setTargetAtTime(1.1, AC.currentTime, 0.2);
     } else {
       if (musicGain) musicGain.gain.setTargetAtTime(0, AC.currentTime, 0.15);
       setTimeout(stopMusic, 400);
