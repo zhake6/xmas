@@ -40,6 +40,15 @@
   .bar-fill { position: absolute; left: 0; top: 7px; height: 2px; width: 0%; background: linear-gradient(90deg, #ff6ab6, #ffc7e6); border-radius: 2px; }
   .bar-knob { position: absolute; top: 3px; left: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #ffe6f4; box-shadow: 0 0 12px rgba(255,120,190,0.9); }
 
+  .toast {
+    position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%) translateY(8px);
+    padding: 9px 16px; border-radius: 10px; z-index: 40; opacity: 0;
+    background: rgba(40,6,28,0.92); border: 1px solid rgba(255,150,205,0.35);
+    color: #ffe6f4; font: 400 12px/1.5 "Microsoft YaHei", sans-serif; letter-spacing: .5px;
+    transition: opacity .2s, transform .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+
   .lyrics { position: fixed; left: 0; right: 0; bottom: 12vh; text-align: center; pointer-events: none; z-index: 10; }
   .lyr-now {
     font-size: clamp(26px, 2.6vw, 46px); line-height: 1.4; font-weight: 400;
@@ -53,6 +62,61 @@
     color: rgba(255,205,232,0.45); text-shadow: 0 0 18px rgba(255,90,170,0.35);
   }
   .lyr-empty { opacity: 0; }
+
+  .finder {
+    position: fixed; right: 20px; top: 18px; width: 320px; z-index: 35;
+    background: rgba(24,4,18,0.72); border: 1px solid rgba(255,150,205,0.22);
+    border-radius: 16px; backdrop-filter: blur(12px);
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    transform: translateY(-8px); opacity: 0; pointer-events: none;
+    transition: opacity .22s, transform .22s;
+  }
+  .finder.open { opacity: 1; transform: none; pointer-events: auto; }
+  .finder-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; }
+  .finder-title { font: 400 12px/1 "Microsoft YaHei", sans-serif; letter-spacing: 2px; color: rgba(255,205,232,0.6); }
+  .finder-x { border: 0; background: none; color: rgba(255,205,232,0.5); font-size: 16px; cursor: pointer; padding: 0 2px; }
+  .finder-x:hover { color: #fff; }
+  .finder-body { padding: 4px 14px 14px; }
+  .finder-input {
+    width: 100%; height: 34px; border-radius: 9px; padding: 0 10px;
+    border: 1px solid rgba(255,150,205,0.28); background: rgba(10,2,10,0.6);
+    color: #ffe6f4; font: 400 13px/1 "Microsoft YaHei", sans-serif; outline: none;
+  }
+  .finder-input:focus { border-color: rgba(255,120,190,0.85); }
+  .finder-chips { display: flex; gap: 6px; margin: 10px 0 8px; flex-wrap: wrap; }
+  .chip {
+    padding: 5px 10px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,150,205,0.22); background: rgba(255,70,150,0.06);
+    color: rgba(255,205,232,0.72); font: 400 11px/1 "Microsoft YaHei", sans-serif;
+  }
+  .chip.on { background: rgba(255,70,150,0.28); border-color: rgba(255,150,205,0.75); color: #fff; }
+  .finder-go {
+    width: 100%; height: 34px; border-radius: 9px; cursor: pointer;
+    border: 1px solid rgba(255,150,205,0.5);
+    background: linear-gradient(90deg, rgba(255,70,150,0.35), rgba(190,60,220,0.35));
+    color: #fff; font: 400 13px/1 "Microsoft YaHei", sans-serif; letter-spacing: 2px;
+  }
+  .finder-go:hover { filter: brightness(1.2); }
+  .finder-tip {
+    margin-top: 10px; font: 300 11px/1.7 "Microsoft YaHei", sans-serif;
+    color: rgba(255,205,232,0.42); letter-spacing: .5px;
+  }
+  .finder-tip b { color: rgba(255,160,210,0.85); font-weight: 500; }
+  .finder-url { display: flex; gap: 6px; margin-top: 10px; }
+  .finder-url input { flex: 1; }
+  .finder-url button {
+    border-radius: 9px; border: 1px solid rgba(255,150,205,0.3); background: rgba(255,70,150,0.12);
+    color: rgba(255,220,240,0.9); font: 400 11px/1 "Microsoft YaHei"; padding: 0 10px; cursor: pointer;
+  }
+  .open-finder {
+    position: fixed; right: 20px; top: 18px; z-index: 36;
+    height: 34px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,150,205,0.3); background: rgba(24,4,18,0.6);
+    color: rgba(255,220,240,0.9); font: 400 12px/1 "Microsoft YaHei", sans-serif; letter-spacing: 1px;
+    backdrop-filter: blur(8px);
+  }
+  .open-finder:hover { background: rgba(255,70,150,0.3); }
+  .open-finder.hide { display: none; }
 
   .hint {
     position: fixed; left: 24px; top: 20px; font: 300 12px/1.8 "Microsoft YaHei", sans-serif;
@@ -69,6 +133,33 @@
 <div class="hint">
   <b>拖入音乐</b> mp3 / wav / m4a &nbsp;·&nbsp; <b>拖入 .lrc</b> 同步歌词<br>
   <b>空格</b> 播放/暂停 &nbsp;·&nbsp; <b>F</b> 全屏 &nbsp;·&nbsp; <b>L</b> 歌词开关 &nbsp;·&nbsp; <b>点击</b> 炸开
+</div>
+
+<button class="open-finder" id="openFinder">🔍 找歌</button>
+
+<div class="finder" id="finder">
+  <div class="finder-head">
+    <span class="finder-title">找一首歌</span>
+    <button class="finder-x" id="finderClose">✕</button>
+  </div>
+  <div class="finder-body">
+    <input class="finder-input" id="finderInput" placeholder="歌名 / 歌手，回车搜索">
+    <div class="finder-chips" id="chips">
+      <span class="chip on" data-p="qishui">汽水音乐</span>
+      <span class="chip" data-p="kugou">酷狗</span>
+      <span class="chip" data-p="netease">网易云</span>
+      <span class="chip" data-p="qq">QQ音乐</span>
+    </div>
+    <button class="finder-go" id="finderGo">搜索并打开</button>
+    <div class="finder-tip">
+      平台页面会弹成独立窗口，播放器在那边。<br>
+      想让<b>粒子和歌词跟着动</b>：把歌下载到电脑，再<b>拖进本页面</b>。
+    </div>
+    <div class="finder-url">
+      <input class="finder-input" id="urlInput" placeholder="或粘贴音频直链 .mp3">
+      <button id="urlGo">加载</button>
+    </div>
+  </div>
 </div>
 
 <div class="lyrics">
@@ -682,6 +773,96 @@
       setLyrics(parsed.length ? parsed : plainToLRC(txt, 0));
     }).catch(function () {});
   }
+
+  // ---------- music finder ----------
+  var PROVIDERS = {
+    qishui: function (q) { return 'https://qishui.douyin.com/search?keyword=' + encodeURIComponent(q); },
+    kugou: function (q) { return 'https://www.kugou.com/yy/html/search.html#searchType=song&searchKeyWord=' + encodeURIComponent(q); },
+    netease: function (q) { return 'https://music.163.com/#/search/m/?s=' + encodeURIComponent(q) + '&type=1'; },
+    qq: function (q) { return 'https://y.qq.com/n/ryqq/search?w=' + encodeURIComponent(q); }
+  };
+  var HOMES = {
+    qishui: 'https://qishui.douyin.com/',
+    kugou: 'https://www.kugou.com/',
+    netease: 'https://music.163.com/',
+    qq: 'https://y.qq.com/'
+  };
+  var provider = 'qishui';
+
+  var finder = document.getElementById('finder');
+  var openFinder = document.getElementById('openFinder');
+  var finderInput = document.getElementById('finderInput');
+
+  function toast(msg) {
+    var t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    requestAnimationFrame(function () { t.classList.add('show'); });
+    setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 260); }, 4200);
+  }
+
+  openFinder.addEventListener('click', function () {
+    finder.classList.add('open');
+    openFinder.classList.add('hide');
+    setTimeout(function () { finderInput.focus(); }, 60);
+  });
+  document.getElementById('finderClose').addEventListener('click', function () {
+    finder.classList.remove('open');
+    openFinder.classList.remove('hide');
+  });
+
+  var chips = document.querySelectorAll('#chips .chip');
+  for (var ci2 = 0; ci2 < chips.length; ci2++) {
+    chips[ci2].addEventListener('click', function () {
+      for (var k2 = 0; k2 < chips.length; k2++) chips[k2].classList.remove('on');
+      this.classList.add('on');
+      provider = this.getAttribute('data-p');
+    });
+  }
+
+  function searchAndOpen() {
+    var q = (finderInput.value || '').trim();
+    if (!q) { toast('先输入歌名或歌手'); finderInput.focus(); return; }
+    var url = PROVIDERS[provider] ? PROVIDERS[provider](q) : (HOMES[provider] || 'https://qishui.douyin.com/');
+    var win = window.open(url, 'music-search', 'width=1180,height=780,menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=yes');
+    if (!win) toast('弹窗被拦截了，请允许本页面的弹窗');
+    else {
+      try { win.focus(); } catch (e) {}
+      toast('已在新窗口打开「' + q + '」· 下载后拖进本页面即可联动');
+    }
+    try { localStorage.setItem('viz-last-search', q); } catch (e) {}
+  }
+
+  document.getElementById('finderGo').addEventListener('click', searchAndOpen);
+  finderInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchAndOpen(); });
+
+  // paste a direct audio url
+  document.getElementById('urlGo').addEventListener('click', function () {
+    var u = (document.getElementById('urlInput').value || '').trim();
+    if (!u) { toast('先粘贴一个音频直链'); return; }
+    toast('正在尝试加载…');
+    fetch(u).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.blob();
+    }).then(function (blob) {
+      if (!blob.size) throw new Error('空文件');
+      ensureAudioGraph();
+      audio.src = URL.createObjectURL(blob);
+      hasAudio = true;
+      dropEl.classList.add('hide');
+      audio.play().catch(function () {});
+      updatePlayIcon();
+      toast('已加载（' + Math.round(blob.size / 1024) + ' KB）');
+    }).catch(function (e) {
+      toast('这个链接不允许跨域读取：' + (e && e.message ? e.message : '未知错误') + '，下载到本地再拖进来就行');
+    });
+  });
+
+  try {
+    var last = localStorage.getItem('viz-last-search');
+    if (last) finderInput.value = last;
+  } catch (e) {}
 
   window.__viz = {
     loadAudio: function (url) { ensureAudioGraph(); audio.src = url; hasAudio = true; dropEl.classList.add('hide'); audio.play().catch(function () {}); },
