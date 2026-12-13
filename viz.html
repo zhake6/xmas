@@ -545,6 +545,7 @@
 
   // ---------- files ----------
   function loadAudioFile(file) {
+    tryCoverFromFile(file);
     ensureAudioGraph();
     if (audioCtx.state === 'suspended') audioCtx.resume();
     var url = URL.createObjectURL(file);
@@ -776,6 +777,13 @@
     ctx.globalAlpha = 1;
     ctx.drawImage(gradBg, 0, 0, W, H);
 
+    if (coverBg) {
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(coverBg, 0, 0, W, H);
+      ctx.restore();
+    }
+
     // nebula wash that follows the bass
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -883,7 +891,9 @@
     ctx.save();
     ctx.globalCompositeOperation = 'color';
     ctx.globalAlpha = moodCur.tint;
-    ctx.fillStyle = 'hsl(' + moodCur.hue.toFixed(0) + ',' + moodCur.sat.toFixed(0) + '%,55%)';
+    var gradeHue = coverHue >= 0 ? (coverHue * 0.6 + moodCur.hue * 0.4) : moodCur.hue;
+    var gradeSat = coverHue >= 0 ? Math.max(coverSat, moodCur.sat * 0.7) : moodCur.sat;
+    ctx.fillStyle = 'hsl(' + gradeHue.toFixed(0) + ',' + gradeSat.toFixed(0) + '%,55%)';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
@@ -1007,6 +1017,116 @@
     }).catch(function () {});
   }
 
+  // ---------- album art: cover -> palette + blurred backdrop ----------
+  var coverUrl = null, coverBg = null, coverHue = -1, coverSat = 60;
+
+  function readID3Cover(buf) {
+    var dv = new DataView(buf);
+    if (dv.byteLength < 12) return null;
+    if (dv.getUint8(0) !== 0x49 || dv.getUint8(1) !== 0x44 || dv.getUint8(2) !== 0x33) return null;
+    var ver = dv.getUint8(3);
+    var flags = dv.getUint8(5);
+    var size = ((dv.getUint8(6) & 0x7f) << 21) | ((dv.getUint8(7) & 0x7f) << 14) | ((dv.getUint8(8) & 0x7f) << 7) | (dv.getUint8(9) & 0x7f);
+    var pos = 10;
+    if (flags & 0x40) {
+      var ext = ((dv.getUint8(10) & 0x7f) << 21) | ((dv.getUint8(11) & 0x7f) << 14) | ((dv.getUint8(12) & 0x7f) << 7) | (dv.getUint8(13) & 0x7f);
+      pos += ext;
+    }
+    var end = 10 + size;
+    while (pos < end - 10 && pos + 10 < dv.byteLength) {
+      var id = String.fromCharCode(dv.getUint8(pos), dv.getUint8(pos + 1), dv.getUint8(pos + 2), dv.getUint8(pos + 3));
+      var fsize;
+      if (ver === 4) {
+        fsize = ((dv.getUint8(pos + 4) & 0x7f) << 21) | ((dv.getUint8(pos + 5) & 0x7f) << 14) | ((dv.getUint8(pos + 6) & 0x7f) << 7) | (dv.getUint8(pos + 7) & 0x7f);
+      } else {
+        fsize = (dv.getUint8(pos + 4) << 24) | (dv.getUint8(pos + 5) << 16) | (dv.getUint8(pos + 6) << 8) | dv.getUint8(pos + 7);
+      }
+      if (fsize <= 0) break;
+      if (id === 'APIC') {
+        var p = pos + 10;
+        var mimeEnd = p;
+        while (mimeEnd < dv.byteLength && dv.getUint8(mimeEnd) !== 0) mimeEnd++;
+        var mime = '';
+        for (var i2 = p; i2 < mimeEnd; i2++) mime += String.fromCharCode(dv.getUint8(i2));
+        var descEnd = mimeEnd + 2;
+        while (descEnd < dv.byteLength && dv.getUint8(descEnd) !== 0) descEnd++;
+        var start = descEnd + 1;
+        var len = fsize - (start - (pos + 10));
+        if (len > 0 && start + len <= dv.byteLength) {
+          var blob = new Blob([buf.slice(start, start + len)], { type: mime || 'image/jpeg' });
+          return URL.createObjectURL(blob);
+        }
+      }
+      pos += 10 + fsize;
+    }
+    return null;
+  }
+
+  function applyCover(url) {
+    coverUrl = url;
+    var img = new Image();
+    img.onload = function () {
+      // blurred backdrop
+      var c = document.createElement('canvas');
+      c.width = 120; c.height = 120;
+      var g = c.getContext('2d');
+      g.filter = 'blur(6px) brightness(0.75)';
+      g.drawImage(img, -10, -10, 140, 140);
+      coverBg = c;
+
+      // dominant colour
+      var s = document.createElement('canvas');
+      s.width = 32; s.height = 32;
+      var sg = s.getContext('2d');
+      sg.drawImage(img, 0, 0, 32, 32);
+      var d = sg.getImageData(0, 0, 32, 32).data;
+      var buckets = {};
+      for (var i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 128) continue;
+        var key = (d[i] >> 5) + ',' + (d[i + 1] >> 5) + ',' + (d[i + 2] >> 5);
+        if (!buckets[key]) buckets[key] = { n: 0, r: 0, g: 0, b: 0 };
+        var b = buckets[key];
+        b.n++; b.r += d[i]; b.g += d[i + 1]; b.b += d[i + 2];
+      }
+      var best = null;
+      for (var k in buckets) {
+        var bb = buckets[k];
+        var rr = bb.r / bb.n, gg = bb.g / bb.n, bl = bb.b / bb.n;
+        var mx = Math.max(rr, gg, bl), mn = Math.min(rr, gg, bl);
+        var sat = mx === 0 ? 0 : (mx - mn) / mx;
+        var score = bb.n * (0.35 + sat);
+        if (!best || score > best.score) best = { score: score, r: rr, g: gg, b: bl };
+      }
+      if (best) {
+        var r2 = best.r / 255, g2 = best.g / 255, b2 = best.b / 255;
+        var max2 = Math.max(r2, g2, b2), min2 = Math.min(r2, g2, b2);
+        var l = (max2 + min2) / 2;
+        var h = 0, s2 = 0;
+        if (max2 !== min2) {
+          var dd = max2 - min2;
+          s2 = l > 0.5 ? dd / (2 - max2 - min2) : dd / (max2 + min2);
+          if (max2 === r2) h = ((g2 - b2) / dd + (g2 < b2 ? 6 : 0));
+          else if (max2 === g2) h = (b2 - r2) / dd + 2;
+          else h = (r2 - g2) / dd + 4;
+          h *= 60;
+        }
+        coverHue = h;
+        coverSat = Math.round(45 + s2 * 50);
+      }
+    };
+    img.src = url;
+  }
+
+  function tryCoverFromFile(file) {
+    if (!/\.(mp3)$/i.test(file.name)) return;
+    file.arrayBuffer().then(function (buf) {
+      try {
+        var url = readID3Cover(buf);
+        if (url) applyCover(url);
+      } catch (e) {}
+    });
+  }
+
   // ---------- mood engine: the look follows what the lyrics are about ----------
   var MOODS = {
     sad:      { label: '忧郁', hue: 215, sat: 6,  speed: 0.40, pulse: 0.45, tint: 0.55 },
@@ -1071,6 +1191,8 @@
     if (i < 0 || i >= tracks.length) return;
     curTrack = i;
     var file = await tracks[i].handle.getFile();
+    coverBg = null; coverHue = -1;
+    tryCoverFromFile(file);
     ensureAudioGraph();
     if (audioCtx.state === 'suspended') audioCtx.resume();
     audio.src = URL.createObjectURL(file);
