@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Lyric Player · 歌词播放器</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05050a; overflow: hidden; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; user-select: none; }
+  #stage { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+
+  .drop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(3,3,8,0.72); z-index: 30; transition: opacity .25s; }
+  .drop.hide { opacity: 0; pointer-events: none; }
+  .drop.over { background: rgba(60,6,30,0.6); }
+  .drop-inner { text-align: center; padding: 40px 54px; border: 1px dashed rgba(255,255,255,0.22); border-radius: 18px; }
+  .drop-big { font: 700 26px/1.3 "Microsoft YaHei"; letter-spacing: 6px; color: #f2f2f6; }
+  .drop-sub { margin-top: 12px; font: 300 13px/1.8 "Microsoft YaHei"; color: rgba(230,230,240,0.45); letter-spacing: 1px; }
+
+  .player { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; z-index: 20; opacity: .35; transition: opacity .25s; }
+  .player:hover { opacity: 1; }
+  .pbtn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.05); color: #e8e8f0; cursor: pointer; font: 400 13px/1 system-ui; display: flex; align-items: center; justify-content: center; }
+  .pbtn:hover { background: rgba(255,255,255,0.16); }
+  .time { font: 400 11px/1 ui-monospace, Consolas, monospace; color: rgba(230,230,240,0.5); min-width: 32px; text-align: center; }
+  .bar { position: relative; width: 340px; height: 14px; cursor: pointer; }
+  .bar::before { content: ''; position: absolute; left: 0; right: 0; top: 6px; height: 1px; background: rgba(255,255,255,0.18); }
+  .bar-fill { position: absolute; left: 0; top: 6px; height: 1px; width: 0%; background: #fff; }
+  .bar-knob { position: absolute; top: 3px; width: 7px; height: 7px; margin-left: -3px; border-radius: 50%; background: #fff; }
+
+  .hint { position: fixed; left: 22px; top: 18px; font: 300 11px/1.9 "Microsoft YaHei"; letter-spacing: 1px; color: rgba(230,230,240,0.28); z-index: 20; }
+  .hint b { color: rgba(255,255,255,0.55); font-weight: 500; }
+
+  .open-finder { position: fixed; right: 20px; top: 16px; z-index: 36; height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer; border: 1px solid rgba(255,255,255,0.18); background: rgba(12,12,18,0.7); color: rgba(240,240,248,0.75); font: 400 12px/1 "Microsoft YaHei"; letter-spacing: 1px; }
+  .open-finder:hover { background: rgba(255,255,255,0.14); }
+
+  .finder { position: fixed; right: 16px; top: 54px; width: 320px; z-index: 35; background: rgba(10,10,16,0.92); border: 1px solid rgba(255,255,255,0.14); border-radius: 14px; box-shadow: 0 16px 50px rgba(0,0,0,0.6); opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity .2s, transform .2s; }
+  .finder.open { opacity: 1; transform: none; pointer-events: auto; }
+  .finder-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 6px; font: 400 11px/1 "Microsoft YaHei"; letter-spacing: 2px; color: rgba(240,240,248,0.5); }
+  .finder-x { border: 0; background: none; color: rgba(240,240,248,0.5); font-size: 15px; cursor: pointer; }
+  .finder-body { padding: 0 12px 12px; }
+  .finder-input { width: 100%; height: 32px; border-radius: 8px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.16); background: #0a0a10; color: #f0f0f8; font: 400 12px/1 "Microsoft YaHei"; outline: none; }
+  .finder-input:focus { border-color: rgba(255,255,255,0.45); }
+  .finder-go { width: 100%; height: 32px; margin-top: 8px; border-radius: 8px; cursor: pointer; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12); color: #fff; font: 400 12px/1 "Microsoft YaHei"; letter-spacing: 2px; }
+  .finder-go:hover { background: rgba(255,255,255,0.22); }
+  .results { margin-top: 6px; max-height: 220px; overflow-y: auto; }
+  .res-tip { font: 300 11px/1.8 "Microsoft YaHei"; color: rgba(230,230,240,0.4); padding: 6px 2px; }
+  .res-row { display: flex; align-items: center; gap: 8px; padding: 6px 7px; border-radius: 7px; cursor: pointer; }
+  .res-row:hover { background: rgba(255,255,255,0.08); }
+  .res-main { flex: 1; min-width: 0; }
+  .res-name { font: 400 12px/1.4 "Microsoft YaHei"; color: #f2f2f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res-artist { font: 300 10px/1.4 "Microsoft YaHei"; color: rgba(230,230,240,0.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .res-badge { font: 400 9px/1 ui-monospace; color: rgba(240,240,248,0.45); border: 1px solid rgba(255,255,255,0.16); border-radius: 4px; padding: 3px 4px; }
+  .finder-tip { margin-top: 8px; font: 300 10.5px/1.7 "Microsoft YaHei"; color: rgba(230,230,240,0.35); }
+  .finder-tip b { color: rgba(255,255,255,0.6); font-weight: 500; }
+
+  .toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%) translateY(8px); padding: 8px 14px; border-radius: 9px; z-index: 40; opacity: 0; background: rgba(14,14,22,0.95); border: 1px solid rgba(255,255,255,0.18); color: #eee; font: 400 12px/1.5 "Microsoft YaHei"; transition: opacity .2s, transform .2s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="hint">
+  <b>拖入音乐</b> mp3 / wav / m4a &nbsp;+&nbsp; <b>拖入 .lrc</b> 歌词 &nbsp;+&nbsp; <b>拖入图片</b> 当背景<br>
+  <b>空格</b> 播放 &nbsp;·&nbsp; <b>F</b> 全屏 &nbsp;·&nbsp; <b>← →</b> 快退/快进 5 秒
+</div>
+
+<div class="drop" id="drop">
+  <div class="drop-inner">
+    <div class="drop-big">拖入音乐与歌词</div>
+    <div class="drop-sub">音频 + .lrc 一起拖进来，整首播放 · 也可以点右上角 🔍 先试听 30 秒</div>
+  </div>
+</div>
+
+<button class="open-finder" id="openFinder">🔍 找歌</button>
+<div class="finder" id="finder">
+  <div class="finder-head"><span>找一首歌</span><button class="finder-x" id="finderClose">✕</button></div>
+  <div class="finder-body">
+    <input class="finder-input" id="finderInput" placeholder="歌名 / 歌手，回车搜索">
+    <button class="finder-go" id="finderGo">搜索（30 秒试听）</button>
+    <div class="results" id="results"></div>
+    <div class="finder-tip">
+      在线只能试听 <b>30 秒官方片段</b>；<br>要听<b>整首</b>请把音频文件拖进窗口。
+    </div>
+  </div>
+</div>
+
+<div class="player" id="player">
+  <button class="pbtn" id="btnPlay">▶</button>
+  <div class="time" id="tCur">0:00</div>
+  <div class="bar" id="bar"><div class="bar-fill" id="fill"></div><div class="bar-knob" id="knob"></div></div>
+  <div class="time" id="tDur">0:00</div>
+  <button class="pbtn" id="btnMute">🔊</button>
+  <button class="pbtn" id="btnFull">⛶</button>
+</div>
+
+<audio id="audio" preload="auto"></audio>
+<input type="file" id="picker" accept="audio/*,.lrc,.txt" multiple hidden>
+
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2;
+  var stage = document.getElementById('stage');
+  var ctx = stage.getContext('2d');
+  var audio = document.getElementById('audio');
+  var dropEl = document.getElementById('drop');
+  var fillEl = document.getElementById('fill');
+  var knobEl = document.getElementById('knob');
+  var tCur = document.getElementById('tCur');
+  var tDur = document.getElementById('tDur');
+  var btnPlay = document.getElementById('btnPlay');
+  var btnMute = document.getElementById('btnMute');
+  var btnFull = document.getElementById('btnFull');
+  var barEl = document.getElementById('bar');
+  var picker = document.getElementById('picker');
+  var resultsEl = document.getElementById('results');
+  var finder = document.getElementById('finder');
+  var finderInput = document.getElementById('finderInput');
+
+  var W = 0, H = 0, DPR = 1;
+  var analyser = null, audioCtx = null, sourceNode = null, freqData = null;
+  var hasAudio = false;
+  var level = 0, bassS = 0;
+
+  var lyrics = [];
+  var curIdx = -1;
+  var glitch = 0;          // 0..1 glitch intensity
+  var glitchHold = 0;
+  var lastLineChange = 0;
+  var lineShift = 0;
+  var debris = [];
+  var bgImage = null;
+  var noiseCanvas = null, noisePattern = null;
+  var lineCache = {};
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  // ---------- canvas size ----------
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    stage.width = Math.round(W * DPR);
+    stage.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    lineCache = {};
+    buildDebris();
+  }
+
+  // ---------- floating glitch debris ----------
+  function makeDebrisSprite(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    g.fillStyle = 'rgba(255,255,255,0.06)';
+    g.fillRect(0, 0, w, h);
+    for (var y = 0; y < h; y += 2) {
+      g.fillStyle = 'rgba(255,255,255,' + (0.05 + Math.random() * 0.22).toFixed(3) + ')';
+      g.fillRect(0, y, w, 1);
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.35)';
+    g.lineWidth = 1;
+    g.strokeRect(0.5, 0.5, w - 1, h - 1);
+    return c;
+  }
+
+  function buildDebris() {
+    debris = [];
+    var n = Math.round(clamp(W * H / 26000, 18, 70));
+    for (var i = 0; i < n; i++) {
+      var w = rnd(6, 34), h = rnd(10, 46);
+      debris.push({
+        spr: makeDebrisSprite(Math.round(w), Math.round(h)),
+        x: rnd(0, W), y: rnd(0, H),
+        vx: rnd(-8, 8), vy: rnd(-26, -6),
+        a: rnd(0.10, 0.5), rot: rnd(-0.25, 0.25),
+        tw: Math.random() * TAU
+      });
+    }
+  }
+
+  function buildNoise() {
+    var c = document.createElement('canvas');
+    c.width = 96; c.height = 96;
+    var g = c.getContext('2d');
+    var img = g.createImageData(96, 96);
+    for (var i = 0; i < img.data.length; i += 4) {
+      var v = 20 + Math.random() * 90;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    noiseCanvas = c;
+    noisePattern = ctx.createPattern(c, 'repeat');
+  }
+
+  // ---------- audio ----------
+  function ensureAudioGraph() {
+    if (audioCtx) return;
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new Ctor();
+    sourceNode = audioCtx.createMediaElementSource(audio);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.75;
+    sourceNode.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    freqData = new Uint8Array(analyser.frequencyBinCount);
+  }
+
+  function analyse() {
+    if (!analyser || !hasAudio) { level += (0 - level) * 0.1; bassS += (0 - bassS) * 0.1; return; }
+    analyser.getByteFrequencyData(freqData);
+    var b = 0;
+    for (var i = 1; i < 12; i++) b += freqData[i];
+    b = b / 11 / 255;
+    var mid = 0;
+    for (var k = 20; k < 80; k++) mid += freqData[k];
+    mid = mid / 60 / 255;
+    level += ((b * 0.7 + mid * 0.3) - level) * 0.2;
+    bassS += (b - bassS) * 0.25;
+  }
+
+  // ---------- lyrics ----------
+  function parseLRC(text) {
+    var out = [];
+    var re = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i], times = [], m;
+      re.lastIndex = 0;
+      while ((m = re.exec(line))) {
+        var s = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+        if (m[3]) s += parseInt(m[3], 10) / (m[3].length === 3 ? 1000 : 100);
+        times.push(s);
+      }
+      var txt = line.replace(re, '').trim();
+      if (!txt || !times.length) continue;
+      for (var j = 0; j < times.length; j++) out.push({ t: times[j], text: txt });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+
+  function plainToLRC(text, duration) {
+    var lines = text.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!lines.length) return [];
+    var step = (duration && duration > 4 ? duration : lines.length * 4) / lines.length;
+    return lines.map(function (s, i) { return { t: i * step, text: s }; });
+  }
+
+  function setLyrics(list) {
+    lyrics = list || [];
+    curIdx = -1;
+    lineCache = {};
+    glitch = 1;
+    glitchHold = 0.35;
+  }
+
+  function currentLine(t) {
+    var idx = -1;
+    for (var i = 0; i < lyrics.length; i++) { if (lyrics[i].t <= t) idx = i; else break; }
+    return idx;
+  }
+
+  // ---------- text sprites ----------
+  function lineSprite(text, size, weight, color, outline) {
+    var key = size.toFixed(0) + '|' + weight + '|' + color + '|' + text;
+    if (lineCache[key]) return lineCache[key];
+    var pad = Math.ceil(size * 0.6);
+    var m = document.createElement('canvas').getContext('2d');
+    var font = weight + ' ' + size.toFixed(0) + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+    m.font = font;
+    var tw = m.measureText(text).width;
+    var c = document.createElement('canvas');
+    c.width = Math.ceil(tw + pad * 2);
+    c.height = Math.ceil(size * 1.7 + pad);
+    var g = c.getContext('2d');
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if (outline) {
+      g.lineWidth = Math.max(2, size * 0.09);
+      g.strokeStyle = outline;
+      g.lineJoin = 'round';
+      g.strokeText(text, c.width / 2, c.height / 2);
+    }
+    g.fillStyle = color;
+    g.fillText(text, c.width / 2, c.height / 2);
+    c._w = c.width; c._h = c.height;
+    lineCache[key] = c;
+    return c;
+  }
+
+  // ---------- render ----------
+  function drawGlitchText(spr, cx, cy, g, alpha) {
+    var x = cx - spr._w / 2, y = cy - spr._h / 2;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.85;
+    if (g > 0.02) {
+      ctx.shadowColor = 'rgba(255,40,90,0.9)';
+      ctx.shadowOffsetX = 2 + g * 6;
+      ctx.shadowOffsetY = g * 2;
+      ctx.drawImage(spr, x, y);
+      ctx.shadowColor = 'rgba(60,220,255,0.8)';
+      ctx.shadowOffsetX = -2 - g * 6;
+      ctx.shadowOffsetY = -g * 2;
+      ctx.drawImage(spr, x, y);
+    }
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(spr, x, y);
+
+    // horizontal slices
+    if (g > 0.05) {
+      var slices = 3 + Math.floor(g * 5);
+      for (var s = 0; s < slices; s++) {
+        var sy = Math.random() * spr._h;
+        var sh = 3 + Math.random() * (10 + g * 26);
+        var dx = (Math.random() - 0.5) * 60 * g;
+        ctx.globalAlpha = alpha * (0.4 + Math.random() * 0.6);
+        ctx.drawImage(spr, 0, sy, spr._w, sh, x + dx, y + sy, spr._w, sh);
+      }
+    }
+    ctx.restore();
+  }
+
+  var lastT = 0;
+  function loop(t) {
+    var dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0.016;
+    lastT = t;
+    analyse();
+
+    // glitch decay
+    glitchHold -= dt;
+    glitch += ((glitchHold > 0 ? 1 : 0) - glitch) * Math.min(1, dt * 8);
+    if (Math.random() < 0.004 + level * 0.02) { glitchHold = Math.max(glitchHold, 0.12); }
+
+    // background
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = '#05050a';
+    ctx.fillRect(0, 0, W, H);
+
+    if (bgImage && bgImage.complete && bgImage.naturalWidth) {
+      var iw = bgImage.naturalWidth, ih = bgImage.naturalHeight;
+      var s = Math.max(W / iw, H / ih) * (1 + 0.03 * Math.sin(t * 0.0004));
+      var dw = iw * s, dh = ih * s;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.filter = 'grayscale(1) contrast(1.05) brightness(0.62)';
+      ctx.drawImage(bgImage, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
+      var shade = ctx.createLinearGradient(0, 0, 0, H);
+      shade.addColorStop(0, 'rgba(3,3,7,0.55)');
+      shade.addColorStop(0.45, 'rgba(3,3,7,0.25)');
+      shade.addColorStop(1, 'rgba(3,3,7,0.75)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    // soft vignette glow behind the lyrics
+    var gg = ctx.createRadialGradient(W / 2, H * 0.52, 0, W / 2, H * 0.52, Math.max(W, H) * 0.6);
+    gg.addColorStop(0, 'rgba(40,40,60,' + (0.20 + level * 0.22).toFixed(3) + ')');
+    gg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gg;
+    ctx.fillRect(0, 0, W, H);
+
+    // debris
+    for (var i = 0; i < debris.length; i++) {
+      var d = debris[i];
+      d.x += d.vx * dt + Math.sin(t * 0.0004 + d.tw) * 6 * dt;
+      d.y += d.vy * dt;
+      if (d.y < -60) { d.y = H + 40; d.x = rnd(0, W); }
+      if (d.x < -60) d.x = W + 40;
+      if (d.x > W + 60) d.x = -40;
+      var flick = 0.55 + 0.45 * Math.sin(t * 0.002 + d.tw);
+      ctx.save();
+      ctx.globalAlpha = d.a * flick * (0.6 + level * 0.8);
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.rot);
+      ctx.drawImage(d.spr, -d.spr.width / 2, -d.spr.height / 2);
+      ctx.restore();
+    }
+
+    // lyrics
+    var ctime = audio.currentTime || 0;
+    var idx = lyrics.length ? currentLine(ctime) : -1;
+    if (idx !== curIdx) {
+      curIdx = idx;
+      glitchHold = 0.34;
+      lastLineChange = t;
+      lineShift = (Math.random() - 0.5) * 40;
+    }
+
+    var size = clamp(Math.min(W * 0.055, H * 0.11), 26, 76);
+    var pulse = 1 + bassS * 0.02;
+
+    if (idx >= 0) {
+      var spr = lineSprite(lyrics[idx].text, size, '700', '#ffffff', 'rgba(0,0,0,0.85)');
+      var dt2 = (t - lastLineChange) / 1000;
+      var alphaIn = clamp(dt2 / 0.18, 0, 1);
+      ctx.save();
+      ctx.translate(W / 2 + (glitch > 0.1 ? lineShift * glitch : 0), H * 0.5);
+      ctx.scale(pulse, pulse);
+      drawGlitchText(spr, 0, 0, glitch, alphaIn);
+      ctx.restore();
+
+      if (lyrics[idx + 1]) {
+        var sn = lineSprite(lyrics[idx + 1].text, size * 0.52, '400', 'rgba(235,235,245,0.42)', 'rgba(0,0,0,0.6)');
+        drawGlitchText(sn, W / 2, H * 0.5 + size * 1.15, glitch * 0.4, 0.85);
+      }
+    } else if (lyrics.length) {
+      var s0 = lineSprite(lyrics[0].text, size * 0.6, '400', 'rgba(235,235,245,0.35)', 'rgba(0,0,0,0.6)');
+      drawGlitchText(s0, W / 2, H * 0.5, 0, 0.8);
+    } else {
+      var sh = lineSprite('拖入 .lrc 或播放带歌词的歌', size * 0.42, '400', 'rgba(230,230,240,0.28)', null);
+      drawGlitchText(sh, W / 2, H * 0.5, 0, 1);
+    }
+
+    // scanlines + grain
+    ctx.save();
+    ctx.globalAlpha = 0.05 + glitch * 0.10;
+    var sy2 = (t * 0.06) % 4;
+    for (var y2 = -4; y2 < H; y2 += 4) {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(0, y2 + sy2, W, 1);
+    }
+    ctx.restore();
+
+    if (noisePattern) {
+      ctx.save();
+      ctx.globalAlpha = 0.035 + glitch * 0.05;
+      ctx.translate(-Math.random() * 96, -Math.random() * 96);
+      ctx.fillStyle = noisePattern;
+      ctx.fillRect(0, 0, W + 96, H + 96);
+      ctx.restore();
+    }
+
+    // vignette
+    var vg = ctx.createRadialGradient(W / 2, H * 0.5, Math.min(W, H) * 0.28, W / 2, H * 0.5, Math.max(W, H) * 0.8);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.75)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- transport ----------
+  function fmt(s) { if (!isFinite(s) || s < 0) s = 0; var m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + (r < 10 ? '0' : '') + r; }
+  function syncDur() { var d = audio.duration; tDur.textContent = isFinite(d) && d > 0 ? fmt(d) : '--:--'; }
+  function updatePlayIcon() { btnPlay.textContent = audio.paused ? '▶' : '❚❚'; }
+
+  btnPlay.addEventListener('click', function () {
+    ensureAudioGraph();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!audio.src) { picker.click(); return; }
+    if (audio.paused) audio.play(); else audio.pause();
+    updatePlayIcon();
+  });
+  audio.addEventListener('play', updatePlayIcon);
+  audio.addEventListener('pause', updatePlayIcon);
+  audio.addEventListener('loadedmetadata', syncDur);
+  audio.addEventListener('durationchange', syncDur);
+  audio.addEventListener('canplay', syncDur);
+  audio.addEventListener('timeupdate', function () {
+    var d = audio.duration || 0;
+    var p = d ? audio.currentTime / d : 0;
+    fillEl.style.width = (p * 100) + '%';
+    knobEl.style.left = (p * 100) + '%';
+    tCur.textContent = fmt(audio.currentTime);
+  });
+
+  var seeking = false;
+  function seekTo(clientX) {
+    var r = barEl.getBoundingClientRect();
+    var p = clamp((clientX - r.left) / r.width, 0, 1);
+    if (audio.duration) audio.currentTime = p * audio.duration;
+  }
+  barEl.addEventListener('pointerdown', function (e) { seeking = true; seekTo(e.clientX); barEl.setPointerCapture(e.pointerId); });
+  barEl.addEventListener('pointermove', function (e) { if (seeking) seekTo(e.clientX); });
+  barEl.addEventListener('pointerup', function () { seeking = false; });
+
+  btnMute.addEventListener('click', function () { audio.muted = !audio.muted; btnMute.textContent = audio.muted ? '🔇' : '🔊'; });
+  btnFull.addEventListener('click', function () {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+    else document.exitFullscreen && document.exitFullscreen();
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); }
+    else if (e.key === 'f' || e.key === 'F') btnFull.click();
+    else if (e.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+    else if (e.key === 'ArrowRight') audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+  });
+
+  // ---------- files ----------
+  function loadAudioFile(file) {
+    ensureAudioGraph();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    audio.src = URL.createObjectURL(file);
+    hasAudio = true;
+    dropEl.classList.add('hide');
+    audio.play().catch(function () {});
+    updatePlayIcon();
+  }
+
+  function loadImageFile(file) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () { bgImage = img; };
+    img.src = url;
+  }
+
+  function loadLRCFile(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      var text = String(fr.result || '');
+      var parsed = parseLRC(text);
+      setLyrics(parsed.length ? parsed : plainToLRC(text, audio.duration));
+    };
+    fr.readAsText(file, 'utf-8');
+  }
+
+  var dragDepth = 0;
+  window.addEventListener('dragenter', function (e) { e.preventDefault(); dragDepth++; dropEl.classList.add('over'); });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('dragleave', function () { dragDepth--; if (dragDepth <= 0) { dragDepth = 0; dropEl.classList.remove('over'); } });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dragDepth = 0;
+    dropEl.classList.remove('over');
+    var files = e.dataTransfer && e.dataTransfer.files;
+    if (!files) return;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (/\.(lrc|txt)$/i.test(f.name)) loadLRCFile(f);
+      else if (f.type.indexOf('image') === 0 || /\.(png|jpe?g|webp|gif)$/i.test(f.name)) loadImageFile(f);
+      else if (f.type.indexOf('audio') === 0 || /\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(f.name)) loadAudioFile(f);
+    }
+  });
+  picker.addEventListener('change', function () {
+    var files = picker.files;
+    if (!files) return;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (/\.(lrc|txt)$/i.test(f.name)) loadLRCFile(f);
+      else if (f.type.indexOf('image') === 0) loadImageFile(f);
+      else loadAudioFile(f);
+    }
+  });
+  dropEl.addEventListener('click', function () { picker.click(); });
+
+  // ---------- finder (30s previews) ----------
+  document.getElementById('openFinder').addEventListener('click', function () {
+    finder.classList.add('open');
+    setTimeout(function () { finderInput.focus(); }, 50);
+  });
+  document.getElementById('finderClose').addEventListener('click', function () { finder.classList.remove('open'); });
+
+  function toast(msg) {
+    var t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    requestAnimationFrame(function () { t.classList.add('show'); });
+    setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 260); }, 3800);
+  }
+
+  function playPreview(url, label) {
+    if (!url) return;
+    toast('加载试听…');
+    fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+      .then(function (blob) {
+        ensureAudioGraph();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        audio.src = URL.createObjectURL(blob);
+        hasAudio = true;
+        dropEl.classList.add('hide');
+        audio.play().catch(function () {});
+        updatePlayIcon();
+        toast('试听 · ' + label);
+      }).catch(function (e) { toast('加载失败：' + (e.message || '网络')); });
+  }
+
+  function searchOnline() {
+    var q = (finderInput.value || '').trim();
+    if (!q) return;
+    resultsEl.innerHTML = '<div class="res-tip">搜索中…</div>';
+    var base = 'https://itunes.apple.com/search?entity=song&limit=12&term=' + encodeURIComponent(q);
+    fetch(base + '&country=CN').then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.results && j.results.length) return j.results;
+        return fetch(base).then(function (r) { return r.json(); }).then(function (k) { return k.results || []; });
+      })
+      .then(function (list) {
+        if (!list.length) { resultsEl.innerHTML = '<div class="res-tip">没搜到</div>'; return; }
+        resultsEl.innerHTML = '';
+        list.forEach(function (item) {
+          var row = document.createElement('div');
+          row.className = 'res-row';
+          row.innerHTML = '<div class="res-main"><div class="res-name">' + esc(item.trackName) + '</div><div class="res-artist">' + esc(item.artistName) + '</div></div><span class="res-badge">30s</span>';
+          row.addEventListener('click', function () { playPreview(item.previewUrl, item.trackName + ' · ' + item.artistName); });
+          resultsEl.appendChild(row);
+        });
+      })
+      .catch(function () { resultsEl.innerHTML = '<div class="res-tip">搜索失败</div>'; });
+  }
+  document.getElementById('finderGo').addEventListener('click', searchOnline);
+  finderInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchOnline(); });
+
+  // ---------- boot ----------
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('audio')) { audio.src = qs.get('audio'); hasAudio = true; dropEl.classList.add('hide'); }
+  if (qs.get('bg')) {
+    var bimg = new Image();
+    bimg.onload = function () { bgImage = bimg; };
+    bimg.src = qs.get('bg');
+  }
+  if (qs.get('lrc')) {
+    fetch(qs.get('lrc')).then(function (r) { return r.text(); }).then(function (txt) {
+      var parsed = parseLRC(txt);
+      setLyrics(parsed.length ? parsed : plainToLRC(txt, 0));
+    }).catch(function () {});
+  }
+
+  window.__lyric = {
+    setLyrics: setLyrics,
+    state: function () { return { lyrics: lyrics.length, idx: curIdx, t: audio.currentTime, paused: audio.paused }; }
+  };
+
+  buildNoise();
+  resize();
+  window.addEventListener('resize', function () { clearTimeout(window.__rt); window.__rt = setTimeout(resize, 140); });
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
