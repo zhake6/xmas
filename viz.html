@@ -246,6 +246,11 @@
 
   var N = 0;
   var sphX, sphY, sphZ, pSize, pBand, pPhase, pHue;
+  var SHAPE_NAMES = ['sphere', 'torus', 'helix', 'wave'];
+  var shapeData = {};
+  var shapeA = 'sphere', shapeB = 'sphere', shapeMix = 1;
+  var sectionClock = 0, shapeOrder = 0;
+  var lastBass = 0;
 
   var yaw = 0, pitch = 0, yawV = 0, pitchV = 0, zoom = 1;
   var dragging = false, lastX = 0, lastY = 0;
@@ -323,6 +328,47 @@
       pBand[i] = Math.floor(Math.random() * 32);
       pPhase[i] = Math.random() * TAU;
       pHue[i] = Math.floor(Math.random() * 12);
+    }
+    buildShapes();
+  }
+
+  function buildShapes() {
+    shapeData = {};
+    for (var s = 0; s < SHAPE_NAMES.length; s++) {
+      var name = SHAPE_NAMES[s];
+      var arr = new Float32Array(N * 3);
+      for (var i = 0; i < N; i++) {
+        var x = 0, y = 0, z = 0;
+        var u = i / (N - 1);
+        if (name === 'sphere') {
+          x = sphX[i]; y = sphY[i]; z = sphZ[i];
+        } else if (name === 'torus') {
+          var a1 = u * TAU * 3;
+          var a2 = i * 2.399963;
+          var R1 = 0.70, r1 = 0.26;
+          var rr = R1 + Math.cos(a2) * r1;
+          x = Math.cos(a1) * rr;
+          z = Math.sin(a1) * rr;
+          y = Math.sin(a2) * r1;
+        } else if (name === 'helix') {
+          var ang = u * TAU * 5 + (i % 13) * 0.09;
+          var rad = 0.22 + u * 0.62;
+          x = Math.cos(ang) * rad;
+          y = -0.95 + u * 1.9;
+          z = Math.sin(ang) * rad;
+        } else {
+          var cols = 72;
+          var gx = ((i % cols) / (cols - 1)) * 2 - 1;
+          var gy = (Math.floor(i / cols) / Math.max(1, Math.ceil(N / cols) - 1)) * 2 - 1;
+          x = gx;
+          z = gy;
+          y = Math.sin(gx * 2.4) * 0.16;
+        }
+        arr[i * 3] = x;
+        arr[i * 3 + 1] = y;
+        arr[i * 3 + 2] = z;
+      }
+      shapeData[name] = arr;
     }
   }
 
@@ -618,16 +664,40 @@
     pitchV *= Math.exp(-3.2 * dt);
 
     // particles into the glow buffer
+    // fade the previous frame instead of wiping it: long light trails
     gctx.setTransform(1, 0, 0, 1, 0, 0);
-    gctx.clearRect(0, 0, glow.width, glow.height);
+    gctx.globalCompositeOperation = 'destination-out';
+    gctx.fillStyle = 'rgba(0,0,0,0.52)';
+    gctx.fillRect(0, 0, glow.width, glow.height);
     gctx.globalCompositeOperation = 'lighter';
     gctx.setTransform(GS, 0, 0, GS, 0, 0);
 
+    // section changes: swap the formation when the song shifts
+    sectionClock += dt;
+    if (shapeMix < 1) shapeMix = Math.min(1, shapeMix + dt / 1.4);
+    var bassJump = bass - lastBass;
+    lastBass = bass;
+    if (sectionClock > 17 || (sectionClock > 6 && bassJump > 0.22)) {
+      sectionClock = 0;
+      shapeA = shapeB;
+      var next = SHAPE_NAMES[(shapeOrder + 1) % SHAPE_NAMES.length];
+      shapeOrder = SHAPE_NAMES.indexOf(next);
+      shapeB = next;
+      shapeMix = 0;
+      rings.push({ r: 0, t: 0, max: 0.8, hue: (hueShift + 60) % 360 });
+    }
+    var mixE = shapeMix < 0.5 ? 2 * shapeMix * shapeMix : 1 - Math.pow(-2 * shapeMix + 2, 2) / 2;
+    var arrA = shapeData[shapeA] || shapeData.sphere;
+    var arrB = shapeData[shapeB] || shapeData.sphere;
+
     var pulseR = 1 + bass * 0.42 + pulse * 0.30;
     for (var i = 0; i < N; i++) {
-      var bx = sphX[i], by = sphY[i], bz = sphZ[i];
+      var o3 = i * 3;
+      var bx = arrA[o3] + (arrB[o3] - arrA[o3]) * mixE;
+      var by = arrA[o3 + 1] + (arrB[o3 + 1] - arrA[o3 + 1]) * mixE;
+      var bz = arrA[o3 + 2] + (arrB[o3 + 2] - arrA[o3 + 2]) * mixE;
       var bandV = bandsSmooth[pBand[i]];
-      var wob = 1 + Math.sin(now * 0.0012 + pPhase[i]) * 0.02 + bandV * 0.55;
+      var wob = 1 + Math.sin(now * 0.0012 + pPhase[i]) * 0.03 + bandV * 0.55;
 
       var rr = baseR * pulseR * wob;
       var x = bx * rr, y = by * rr, z = bz * rr;
