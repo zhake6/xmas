@@ -40,6 +40,30 @@
   .bar-fill { position: absolute; left: 0; top: 7px; height: 2px; width: 0%; background: linear-gradient(90deg, #ff6ab6, #ffc7e6); border-radius: 2px; }
   .bar-knob { position: absolute; top: 3px; left: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #ffe6f4; box-shadow: 0 0 12px rgba(255,120,190,0.9); }
 
+  .plist {
+    position: fixed; left: 18px; top: 60px; width: 300px; max-height: 62vh; z-index: 34;
+    background: rgba(12,4,16,0.88); border: 1px solid rgba(255,150,205,0.22);
+    border-radius: 14px; backdrop-filter: blur(10px); overflow: hidden;
+    opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  .plist.open { opacity: 1; transform: none; pointer-events: auto; }
+  .plist-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 6px; font: 400 11px/1 "Microsoft YaHei"; letter-spacing: 1px; color: rgba(255,205,232,0.55); }
+  .plist-body { max-height: calc(62vh - 40px); overflow-y: auto; padding: 0 6px 8px; }
+  .plist-body::-webkit-scrollbar { width: 6px; }
+  .plist-body::-webkit-scrollbar-thumb { background: rgba(255,150,205,0.25); border-radius: 3px; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+  .prow:hover { background: rgba(255,70,150,0.16); }
+  .prow.on { background: rgba(255,70,150,0.28); }
+  .prow .num { font: 400 10px/1 ui-monospace; color: rgba(255,205,232,0.4); width: 16px; }
+  .prow .nm { flex: 1; font: 400 12px/1.4 "Microsoft YaHei"; color: #ffe6f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .moodtag { font: 400 10px/1 "Microsoft YaHei"; color: rgba(255,215,240,0.5); border: 1px solid rgba(255,150,205,0.2); border-radius: 5px; padding: 3px 5px; }
+
+  .mood-badge {
+    position: fixed; left: 22px; bottom: 54px; z-index: 20;
+    font: 400 11px/1 "Microsoft YaHei"; letter-spacing: 2px;
+    color: rgba(255,220,240,0.5); transition: color .6s;
+  }
+
   .toast {
     position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%) translateY(8px);
     padding: 9px 16px; border-radius: 10px; z-index: 40; opacity: 0;
@@ -159,7 +183,14 @@
   <b>空格</b> 播放/暂停 &nbsp;·&nbsp; <b>F</b> 全屏 &nbsp;·&nbsp; <b>L</b> 歌词开关 &nbsp;·&nbsp; <b>点击</b> 炸开
 </div>
 
+<button class="open-finder" id="openFolder" style="right:196px;">📁 歌单</button>
 <button class="open-finder" id="openFinder">🔍 找歌</button>
+
+<div class="plist" id="plist">
+  <div class="plist-head"><span id="plistTitle">本地歌单</span><button class="finder-x" id="plistClose">✕</button></div>
+  <div class="plist-body" id="plistBody"></div>
+</div>
+<div class="mood-badge" id="moodBadge">MOOD · —</div>
 <button class="open-finder" id="openLyr" style="right:104px;">✎ 歌词</button>
 
 <div class="finder" id="lyrpanel" style="top:58px;">
@@ -668,7 +699,15 @@
     beatFlash *= Math.exp(-4.2 * dt);
     hueShift += dt * (6 + bass * 40);
 
-    yaw += yawV + dt * (0.08 + mid * 0.55);
+    var mt = MOODS[mood] || MOODS.romantic;
+    var mk = Math.min(1, dt * 0.9);
+    moodCur.hue += (mt.hue - moodCur.hue) * mk;
+    moodCur.sat += (mt.sat - moodCur.sat) * mk;
+    moodCur.speed += (mt.speed - moodCur.speed) * mk;
+    moodCur.pulse += (mt.pulse - moodCur.pulse) * mk;
+    moodCur.tint += (mt.tint - moodCur.tint) * mk;
+
+    yaw += yawV + dt * (0.08 + mid * 0.55) * moodCur.speed;
     pitch = clamp(pitch + pitchV, -0.6, 0.6);
     yawV *= Math.exp(-3.2 * dt);
     pitchV *= Math.exp(-3.2 * dt);
@@ -700,7 +739,7 @@
     var arrA = shapeData[shapeA] || shapeData.sphere;
     var arrB = shapeData[shapeB] || shapeData.sphere;
 
-    var pulseR = 1 + bass * 0.42 + pulse * 0.30;
+    var pulseR = 1 + bass * 0.42 * moodCur.pulse + pulse * 0.30 * moodCur.pulse;
     for (var i = 0; i < N; i++) {
       var o3 = i * 3;
       var bx = arrA[o3] + (arrB[o3] - arrA[o3]) * mixE;
@@ -725,7 +764,7 @@
       var inner = 1 - clamp(Math.abs(rr / baseR), 0, 1);
       var alpha = (0.10 + 0.55 * depth) * (0.35 + 0.9 * bandV) + high * 0.12 + inner * 0.10;
       if (alpha <= 0.012) continue;
-      var size = pSize[i] * sc * (0.55 + bandV * 2.4 + pulse * 1.0);
+      var size = pSize[i] * sc * (0.55 + bandV * 2.4 + pulse * 1.0 * moodCur.pulse);
 
       gctx.globalAlpha = clamp(alpha, 0, 1);
       var hueIdx = (pHue[i] + Math.floor(hueShift / 26)) % 12;
@@ -838,6 +877,19 @@
       ctx.fillStyle = 'hsla(' + (hueShift % 360) + ',100%,70%,1)';
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
+    }
+
+    // mood colour grade: keeps luminance, repaints the hue
+    ctx.save();
+    ctx.globalCompositeOperation = 'color';
+    ctx.globalAlpha = moodCur.tint;
+    ctx.fillStyle = 'hsl(' + moodCur.hue.toFixed(0) + ',' + moodCur.sat.toFixed(0) + '%,55%)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    if (!lyrics.length && hasAudio && !audio.paused) {
+      if (level > 0.52) { if (mood !== 'hype') setMood('hype'); }
+      else if (level < 0.16) { if (mood !== 'calm') setMood('calm'); }
     }
 
     drawLyricCanvas(now, bass, pulse);
@@ -955,6 +1007,113 @@
     }).catch(function () {});
   }
 
+  // ---------- mood engine: the look follows what the lyrics are about ----------
+  var MOODS = {
+    sad:      { label: '忧郁', hue: 215, sat: 6,  speed: 0.40, pulse: 0.45, tint: 0.55 },
+    romantic: { label: '浪漫', hue: 332, sat: 72, speed: 0.80, pulse: 0.95, tint: 0.22 },
+    festive:  { label: '圣诞', hue: 16,  sat: 88, speed: 1.00, pulse: 1.15, tint: 0.18 },
+    hype:     { label: '热烈', hue: 292, sat: 96, speed: 1.90, pulse: 1.55, tint: 0.14 },
+    calm:     { label: '安静', hue: 195, sat: 22, speed: 0.34, pulse: 0.40, tint: 0.42 }
+  };
+  var MOOD_WORDS = {
+    sad: ['泪', '哭', '痛', '离开', '失恋', '孤单', '寂寞', '遗憾', '再见', '伤', '碎', '忘了', '错过', '一个人', '分手', '难过', '想哭', '散'],
+    romantic: ['爱', '喜欢', '心动', '想你', '拥抱', '吻', '甜', '永远', '陪你', '温柔', '恋', '思念', '余生', '告白'],
+    hype: ['dj', '嗨', '蹦', '燃', '炸', '冲', '摇摆', '节奏', '派对', '电音', 'remix', '一起跳'],
+    festive: ['圣诞', '雪', '铃铛', '礼物', '新年', 'merry', '节日', '快乐'],
+    calm: ['风', '海', '云', '星', '月', '梦', '静', '轻', '慢', '夜']
+  };
+  var mood = 'romantic';
+  var moodCur = { hue: 332, sat: 72, speed: 0.8, pulse: 0.95, tint: 0.22 };
+
+  function analyseMood(text) {
+    var scores = { sad: 0.5, romantic: 0.5, hype: 0.1, festive: 0.1, calm: 0.3 };
+    var low = String(text || '').toLowerCase();
+    for (var k in MOOD_WORDS) {
+      var words = MOOD_WORDS[k];
+      for (var i = 0; i < words.length; i++) {
+        if (low.indexOf(words[i]) >= 0) scores[k] += 1;
+      }
+    }
+    var best = 'romantic', bestV = -1;
+    for (var k2 in scores) { if (scores[k2] > bestV) { bestV = scores[k2]; best = k2; } }
+    return best;
+  }
+
+  function setMood(m) {
+    if (!MOODS[m]) return;
+    mood = m;
+    var el = document.getElementById('moodBadge');
+    if (el) el.textContent = 'MOOD · ' + MOODS[m].label;
+  }
+
+  // ---------- local folder playlist (full-length, no downloads of streams) ----------
+  var tracks = [], lrcMap = {}, curTrack = -1;
+
+  function renderPlaylist() {
+    var body = document.getElementById('plistBody');
+    document.getElementById('plistTitle').textContent = '本地歌单 · ' + tracks.length;
+    body.innerHTML = tracks.length ? '' : '<div class="res-tip">还没有歌，点 📁 选一个文件夹</div>';
+    tracks.forEach(function (tr, i) {
+      var row = document.createElement('div');
+      row.className = 'prow' + (i === curTrack ? ' on' : '');
+      row.innerHTML = '<span class="num">' + (i + 1) + '</span><span class="nm">' + esc(tr.name) + '</span>';
+      row.addEventListener('click', function () { playTrack(i); });
+      body.appendChild(row);
+    });
+  }
+
+  function updatePlaylistUI() {
+    var rows = document.querySelectorAll('#plistBody .prow');
+    for (var i = 0; i < rows.length; i++) rows[i].classList.toggle('on', i === curTrack);
+  }
+
+  async function playTrack(i) {
+    if (i < 0 || i >= tracks.length) return;
+    curTrack = i;
+    var file = await tracks[i].handle.getFile();
+    ensureAudioGraph();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    audio.src = URL.createObjectURL(file);
+    hasAudio = true;
+    dropEl.classList.add('hide');
+    audio.play().catch(function () {});
+    updatePlayIcon();
+    updatePlaylistUI();
+    setLyrics([]);
+    var key = tracks[i].name.toLowerCase();
+    var lrcEntry = lrcMap[key];
+    if (lrcEntry) {
+      var txt = await (await lrcEntry.getFile()).text();
+      var parsed = parseLRC(txt);
+      setLyrics(parsed.length ? parsed : plainToLRC(txt, 0));
+      setMood(analyseMood(txt));
+    } else {
+      setMood(level > 0.5 ? 'hype' : 'romantic');
+    }
+    toast('播放：' + tracks[i].name);
+  }
+
+  async function pickFolder() {
+    if (!window.showDirectoryPicker) { toast('这个浏览器不支持选文件夹，请用 Chrome / Edge'); return; }
+    try {
+      var dir = await window.showDirectoryPicker();
+      tracks = [];
+      lrcMap = {};
+      for await (var entry of dir.values()) {
+        if (entry.kind !== 'file') continue;
+        if (/\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(entry.name)) {
+          tracks.push({ handle: entry, name: entry.name.replace(/\.[^.]+$/, '') });
+        } else if (/\.lrc$/i.test(entry.name)) {
+          lrcMap[entry.name.replace(/\.lrc$/i, '').toLowerCase()] = entry;
+        }
+      }
+      tracks.sort(function (a, b) { return a.name.localeCompare(b.name, 'zh'); });
+      renderPlaylist();
+      document.getElementById('plist').classList.add('open');
+      toast(tracks.length ? '找到 ' + tracks.length + ' 首歌' : '这个文件夹里没有音频文件');
+    } catch (e) { /* user cancelled */ }
+  }
+
   // ---------- music finder ----------
   var PROVIDERS = {
     qishui: function (q) { return 'https://qishui.douyin.com/search?keyword=' + encodeURIComponent(q); },
@@ -982,6 +1141,13 @@
     requestAnimationFrame(function () { t.classList.add('show'); });
     setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 260); }, 4200);
   }
+
+  document.getElementById('openFolder').addEventListener('click', function () {
+    pickFolder();
+  });
+  document.getElementById('plistClose').addEventListener('click', function () {
+    document.getElementById('plist').classList.remove('open');
+  });
 
   openFinder.addEventListener('click', function () {
     finder.classList.add('open');
@@ -1091,9 +1257,10 @@
     var txt = document.getElementById('lyrText').value || '';
     if (!txt.trim()) { toast('先粘贴歌词'); return; }
     var parsed = parseLRC(txt);
+    setMood(analyseMood(txt));
     if (parsed.length) {
       setLyrics(parsed);
-      toast('已应用 ' + parsed.length + ' 句');
+      toast('已应用 ' + parsed.length + ' 句 · 情绪：' + (MOODS[mood] ? MOODS[mood].label : ''));
     } else {
       var list = plainToLRC(txt, isFinite(audio.duration) && audio.duration > 4 ? audio.duration : 180);
       setLyrics(list);
