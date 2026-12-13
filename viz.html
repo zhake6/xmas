@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Music Visualizer · 随歌词跳动的粒子</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #05010a; overflow: hidden; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #ffd9ee; user-select: none; }
+  #stage { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+
+  .drop {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(5,1,10,0.55); backdrop-filter: blur(2px);
+    transition: opacity .25s, background .25s; z-index: 30;
+  }
+  .drop.hide { opacity: 0; pointer-events: none; }
+  .drop.over { background: rgba(120,10,70,0.35); }
+  .drop-inner { text-align: center; padding: 42px 56px; border: 1px dashed rgba(255,150,205,0.45); border-radius: 22px; background: rgba(30,4,22,0.45); }
+  .drop-big { font: 300 26px/1.3 "Microsoft YaHei", sans-serif; letter-spacing: 2px; color: #ffe6f4; }
+  .drop-sub { margin-top: 12px; font: 300 13px/1.7 "Microsoft YaHei", sans-serif; color: rgba(255,205,232,0.55); letter-spacing: 1px; }
+
+  .player {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+    background: rgba(24,4,18,0.52); border: 1px solid rgba(255,150,205,0.18);
+    border-radius: 999px; backdrop-filter: blur(10px); z-index: 20;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.45);
+  }
+  .pbtn {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,150,205,0.28);
+    background: rgba(255,70,150,0.10); color: #ffd9ee; cursor: pointer;
+    font: 400 14px/1 system-ui, sans-serif; display: flex; align-items: center; justify-content: center;
+    transition: background .2s, border-color .2s;
+  }
+  .pbtn:hover { background: rgba(255,70,150,0.30); border-color: rgba(255,150,205,0.6); }
+  .time { font: 400 12px/1 ui-monospace, Consolas, monospace; color: rgba(255,205,232,0.65); min-width: 34px; text-align: center; }
+  .bar { position: relative; width: 320px; height: 16px; cursor: pointer; }
+  .bar::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 2px; background: rgba(255,150,205,0.22); border-radius: 2px; }
+  .bar-fill { position: absolute; left: 0; top: 7px; height: 2px; width: 0%; background: linear-gradient(90deg, #ff6ab6, #ffc7e6); border-radius: 2px; }
+  .bar-knob { position: absolute; top: 3px; left: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #ffe6f4; box-shadow: 0 0 12px rgba(255,120,190,0.9); }
+
+  .lyrics { position: fixed; left: 0; right: 0; bottom: 12vh; text-align: center; pointer-events: none; z-index: 10; }
+  .lyr-now {
+    font-size: clamp(26px, 2.6vw, 46px); line-height: 1.4; font-weight: 400;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif; letter-spacing: 2px;
+    color: #fff; text-shadow: 0 0 24px rgba(255,90,170,0.85), 0 0 60px rgba(255,60,150,0.45);
+    transition: opacity .18s, transform .18s;
+  }
+  .lyr-next {
+    margin-top: 14px; font-size: clamp(14px, 1.3vw, 22px); line-height: 1.4; font-weight: 300;
+    font-family: "Microsoft YaHei", sans-serif; letter-spacing: 1px;
+    color: rgba(255,205,232,0.45); text-shadow: 0 0 18px rgba(255,90,170,0.35);
+  }
+  .lyr-empty { opacity: 0; }
+
+  .hint {
+    position: fixed; left: 24px; top: 20px; font: 300 12px/1.8 "Microsoft YaHei", sans-serif;
+    letter-spacing: 1px; color: rgba(255,205,232,0.32); z-index: 20;
+  }
+  .hint b { color: rgba(255,215,240,0.6); font-weight: 500; }
+  .title { position: fixed; left: 24px; bottom: 22px; font: 400 13px/1.4 "Microsoft YaHei", sans-serif; letter-spacing: 3px; color: rgba(255,205,232,0.35); z-index: 20; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="title">MUSIC VISUALIZER</div>
+<div class="hint">
+  <b>拖入音乐</b> mp3 / wav / m4a &nbsp;·&nbsp; <b>拖入 .lrc</b> 同步歌词<br>
+  <b>空格</b> 播放/暂停 &nbsp;·&nbsp; <b>F</b> 全屏 &nbsp;·&nbsp; <b>L</b> 歌词开关 &nbsp;·&nbsp; <b>点击</b> 炸开
+</div>
+
+<div class="lyrics">
+  <div class="lyr-now lyr-empty" id="lyrNow"></div>
+  <div class="lyr-next lyr-empty" id="lyrNext"></div>
+</div>
+
+<div class="drop" id="drop">
+  <div class="drop-inner">
+    <div class="drop-big">把音乐拖进来</div>
+    <div class="drop-sub">mp3 / wav / m4a 都可以 · 同时拖入同名 .lrc 就能同步歌词<br>也可以点右下角 ⛶ 全屏后再拖</div>
+  </div>
+</div>
+
+<div class="player" id="player">
+  <button class="pbtn" id="btnPlay" title="播放/暂停">▶</button>
+  <div class="time" id="tCur">0:00</div>
+  <div class="bar" id="bar"><div class="bar-fill" id="fill"></div><div class="bar-knob" id="knob"></div></div>
+  <div class="time" id="tDur">0:00</div>
+  <button class="pbtn" id="btnMute" title="静音">🔊</button>
+  <button class="pbtn" id="btnFull" title="全屏">⛶</button>
+</div>
+
+<audio id="audio" preload="auto" crossorigin="anonymous"></audio>
+<input type="file" id="picker" accept="audio/*,.lrc,.txt" multiple hidden>
+
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2;
+  var stage = document.getElementById('stage');
+  var ctx = stage.getContext('2d');
+  var audio = document.getElementById('audio');
+  var dropEl = document.getElementById('drop');
+  var lyrNow = document.getElementById('lyrNow');
+  var lyrNext = document.getElementById('lyrNext');
+  var fillEl = document.getElementById('fill');
+  var knobEl = document.getElementById('knob');
+  var tCur = document.getElementById('tCur');
+  var tDur = document.getElementById('tDur');
+  var btnPlay = document.getElementById('btnPlay');
+  var btnMute = document.getElementById('btnMute');
+  var btnFull = document.getElementById('btnFull');
+  var barEl = document.getElementById('bar');
+  var picker = document.getElementById('picker');
+
+  var W = 0, H = 0, DPR = 1, CX = 0, CY = 0;
+  var glow = document.createElement('canvas');
+  var gctx = glow.getContext('2d');
+  var blur = document.createElement('canvas');
+  var bctx = blur.getContext('2d');
+  var GS = 0.6;
+
+  var sprites = [];
+  var gradBg, gradVig, gradFlash, gradNeb;
+
+  var N = 0;
+  var sphX, sphY, sphZ, pSize, pBand, pPhase, pHue;
+
+  var yaw = 0, pitch = 0, yawV = 0, pitchV = 0, zoom = 1;
+  var dragging = false, lastX = 0, lastY = 0;
+  var pulse = 0, shake = 0, beatFlash = 0, hueShift = 0;
+  var rings = [];
+  var bassAvg = 0, lastBeat = 0;
+
+  var analyser = null, audioCtx = null, sourceNode = null, freqData = null, timeData = null;
+  var hasAudio = false;
+  var bands = new Float32Array(32);
+  var bandsSmooth = new Float32Array(32);
+  var level = 0;
+
+  var lyrics = [];
+  var lyricIndex = -1;
+  var lyricsOn = true;
+  var pendingLRC = null;
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  // ---------- sprites ----------
+  function radialSprite(size, stops) {
+    var c = document.createElement('canvas');
+    c.width = c.height = size;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    for (var i = 0; i < stops.length; i++) grd.addColorStop(stops[i][0], stops[i][1]);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  function buildSprites() {
+    sprites = [];
+    for (var i = 0; i < 12; i++) {
+      var hue = 305 - i * 11;
+      sprites.push(radialSprite(64, [
+        [0, 'rgba(255,255,255,1)'],
+        [0.16, 'hsla(' + hue + ',100%,78%,0.95)'],
+        [0.42, 'hsla(' + hue + ',100%,62%,0.28)'],
+        [1, 'hsla(' + hue + ',100%,55%,0)']
+      ]));
+    }
+    var bgc = document.createElement('canvas');
+    bgc.width = 8; bgc.height = 256;
+    var bg2 = bgc.getContext('2d');
+    var lg = bg2.createLinearGradient(0, 0, 0, 256);
+    lg.addColorStop(0, '#06010c');
+    lg.addColorStop(0.55, '#0b0316');
+    lg.addColorStop(1, '#150621');
+    bg2.fillStyle = lg;
+    bg2.fillRect(0, 0, 8, 256);
+    gradBg = bgc;
+    gradVig = radialSprite(128, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.28)'], [1, 'rgba(0,0,0,0.72)']]);
+    gradFlash = radialSprite(128, [[0, 'rgba(255,225,245,1)'], [0.4, 'rgba(255,120,200,0.35)'], [1, 'rgba(255,80,170,0)']]);
+    gradNeb = radialSprite(128, [[0, 'rgba(120,20,110,1)'], [0.55, 'rgba(70,10,90,0.3)'], [1, 'rgba(0,0,0,0)']]);
+  }
+
+  // ---------- particles ----------
+  function buildParticles() {
+    N = Math.round(clamp(W * H / 340, 2400, 6000));
+    sphX = new Float32Array(N); sphY = new Float32Array(N); sphZ = new Float32Array(N);
+    pSize = new Float32Array(N); pBand = new Uint8Array(N); pPhase = new Float32Array(N); pHue = new Uint8Array(N);
+    for (var i = 0; i < N; i++) {
+      // fibonacci sphere, slightly thickened into a shell
+      var y = 1 - (i / (N - 1)) * 2;
+      var r = Math.sqrt(Math.max(0, 1 - y * y));
+      var theta = i * 2.399963;
+      var shell = Math.random() < 0.32 ? 0.12 + Math.random() * 0.48 : 0.80 + Math.random() * 0.34;
+      sphX[i] = Math.cos(theta) * r * shell;
+      sphY[i] = y * shell;
+      sphZ[i] = Math.sin(theta) * r * shell;
+      pSize[i] = rnd(2.8, 8.0) * clamp(Math.min(W, H) / 900, 0.7, 1.3);
+      pBand[i] = Math.floor(Math.random() * 32);
+      pPhase[i] = Math.random() * TAU;
+      pHue[i] = Math.floor(Math.random() * 12);
+    }
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    stage.width = Math.round(W * DPR);
+    stage.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    glow.width = Math.round(W * GS);
+    glow.height = Math.round(H * GS);
+    blur.width = Math.max(2, Math.round(W * 0.22));
+    blur.height = Math.max(2, Math.round(H * 0.22));
+    CX = W / 2;
+    CY = H * 0.46;
+    buildParticles();
+  }
+
+  // ---------- audio ----------
+  function ensureAudioGraph() {
+    if (audioCtx) return;
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new Ctor();
+    sourceNode = audioCtx.createMediaElementSource(audio);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.72;
+    sourceNode.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    freqData = new Uint8Array(analyser.frequencyBinCount);
+    timeData = new Uint8Array(analyser.fftSize);
+  }
+
+  function analyse() {
+    if (!analyser || !hasAudio) {
+      for (var z = 0; z < 32; z++) {
+        bandsSmooth[z] += (0 - bandsSmooth[z]) * 0.12;
+      }
+      level += (0 - level) * 0.1;
+      return;
+    }
+    analyser.getByteFrequencyData(freqData);
+    analyser.getByteTimeDomainData(timeData);
+    var bins = freqData.length;
+    // log-spaced bands
+    for (var b = 0; b < 32; b++) {
+      var lo = Math.floor(Math.pow(bins, b / 32));
+      var hi = Math.max(lo + 1, Math.floor(Math.pow(bins, (b + 1) / 32)));
+      var sum = 0, cnt = 0;
+      for (var i = lo; i < hi && i < bins; i++) { sum += freqData[i]; cnt++; }
+      var v = cnt ? sum / cnt / 255 : 0;
+      bandsSmooth[b] += (v - bandsSmooth[b]) * 0.35;
+    }
+    var bass = (bandsSmooth[0] + bandsSmooth[1] + bandsSmooth[2]) / 3;
+    var mid = (bandsSmooth[8] + bandsSmooth[12]) / 2;
+    level = bass * 0.6 + mid * 0.4;
+
+    bassAvg = bassAvg * 0.90 + bass * 0.10;
+    var now = performance.now();
+    if (bass > bassAvg * 1.35 + 0.02 && bass > 0.16 && now - lastBeat > 240) {
+      lastBeat = now;
+      onBeat(bass);
+    }
+  }
+
+  function onBeat(strength) {
+    pulse = Math.min(1.2, 0.55 + strength * 1.6);
+    shake = Math.min(1, shake + 0.35 * strength + 0.12);
+    beatFlash = Math.min(1, 0.35 + strength);
+    hueShift += 14;
+    rings.push({ r: 0, t: 0, max: 0.9, hue: (hueShift % 360) });
+    if (rings.length > 6) rings.shift();
+  }
+
+  // ---------- lyrics ----------
+  function parseLRC(text) {
+    var out = [];
+    var re = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+    var lines = text.split(/\r?\n/);
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li], times = [], m;
+      re.lastIndex = 0;
+      while ((m = re.exec(line))) {
+        var s = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+        if (m[3]) s += parseInt(m[3], 10) / (m[3].length === 3 ? 1000 : 100);
+        times.push(s);
+      }
+      var txt = line.replace(re, '').trim();
+      if (!txt) continue;
+      if (!times.length) continue;
+      for (var k = 0; k < times.length; k++) out.push({ t: times[k], text: txt });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+
+  function plainToLRC(text, duration) {
+    var lines = text.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!lines.length) return [];
+    var step = (duration && duration > 4 ? duration : lines.length * 4) / lines.length;
+    return lines.map(function (s, i) { return { t: i * step, text: s }; });
+  }
+
+  function setLyrics(list) {
+    lyrics = list || [];
+    lyricIndex = -1;
+    lyrNow.textContent = '';
+    lyrNext.textContent = '';
+    lyrNow.classList.toggle('lyr-empty', !lyrics.length);
+    lyrNext.classList.toggle('lyr-empty', !lyrics.length);
+  }
+
+  function updateLyrics() {
+    if (!lyrics.length) return;
+    var t = audio.currentTime + 0.12;
+    var idx = -1;
+    for (var i = 0; i < lyrics.length; i++) {
+      if (lyrics[i].t <= t) idx = i; else break;
+    }
+    if (idx === lyricIndex) return;
+    lyricIndex = idx;
+    if (idx < 0) {
+      lyrNow.textContent = '';
+      lyrNext.textContent = lyrics[0] ? lyrics[0].text : '';
+    } else {
+      lyrNow.textContent = lyrics[idx].text;
+      lyrNext.textContent = lyrics[idx + 1] ? lyrics[idx + 1].text : '';
+      lyrNow.style.transform = 'scale(1.04)';
+      setTimeout(function () { lyrNow.style.transform = 'scale(1)'; }, 90);
+    }
+  }
+
+  // ---------- files ----------
+  function loadAudioFile(file) {
+    ensureAudioGraph();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    var url = URL.createObjectURL(file);
+    audio.src = url;
+    hasAudio = true;
+    dropEl.classList.add('hide');
+    audio.play().catch(function () {});
+    updatePlayIcon();
+    if (pendingLRC) { setLyrics(parseLRC(pendingLRC)); pendingLRC = null; }
+  }
+
+  function loadLRCFile(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      var text = String(fr.result || '');
+      if (!text.trim()) return;
+      var parsed = parseLRC(text);
+      if (!parsed.length) {
+        pendingLRC = text;
+        if (audio.duration) setLyrics(plainToLRC(text, audio.duration));
+      } else {
+        pendingLRC = null;
+        setLyrics(parsed);
+      }
+    };
+    fr.readAsText(file, 'utf-8');
+  }
+
+  var dragDepth = 0;
+  window.addEventListener('dragenter', function (e) { e.preventDefault(); dragDepth++; dropEl.classList.add('over'); });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('dragleave', function (e) { dragDepth--; if (dragDepth <= 0) { dragDepth = 0; dropEl.classList.remove('over'); } });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dragDepth = 0;
+    dropEl.classList.remove('over');
+    var files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !files.length) return;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (/\.(lrc|txt)$/i.test(f.name)) loadLRCFile(f);
+      else if (f.type.indexOf('audio') === 0 || /\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(f.name)) loadAudioFile(f);
+    }
+  });
+  picker.addEventListener('change', function () {
+    var files = picker.files;
+    if (!files) return;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (/\.(lrc|txt)$/i.test(f.name)) loadLRCFile(f);
+      else loadAudioFile(f);
+    }
+  });
+  dropEl.addEventListener('click', function () { picker.click(); });
+
+  // ---------- transport ----------
+  function fmt(s) {
+    if (!isFinite(s) || s < 0) s = 0;
+    var m = Math.floor(s / 60), r = Math.floor(s % 60);
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function updatePlayIcon() { btnPlay.textContent = audio.paused ? '▶' : '❚❚'; }
+  btnPlay.addEventListener('click', function () {
+    ensureAudioGraph();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!audio.src) { picker.click(); return; }
+    if (audio.paused) audio.play(); else audio.pause();
+    updatePlayIcon();
+  });
+  audio.addEventListener('play', updatePlayIcon);
+  audio.addEventListener('pause', updatePlayIcon);
+  function syncDur() {
+    var d = audio.duration;
+    tDur.textContent = isFinite(d) && d > 0 ? fmt(d) : '--:--';
+  }
+  audio.addEventListener('loadedmetadata', syncDur);
+  audio.addEventListener('durationchange', syncDur);
+  audio.addEventListener('canplay', syncDur);
+  audio.addEventListener('timeupdate', function () {
+    var d = audio.duration || 0;
+    var p = d ? audio.currentTime / d : 0;
+    fillEl.style.width = (p * 100) + '%';
+    knobEl.style.left = (p * 100) + '%';
+    tCur.textContent = fmt(audio.currentTime);
+    updateLyrics();
+  });
+  audio.addEventListener('ended', function () { updatePlayIcon(); });
+
+  function seekTo(clientX) {
+    var r = barEl.getBoundingClientRect();
+    var p = clamp((clientX - r.left) / r.width, 0, 1);
+    if (audio.duration) audio.currentTime = p * audio.duration;
+  }
+  var seeking = false;
+  barEl.addEventListener('pointerdown', function (e) { seeking = true; seekTo(e.clientX); barEl.setPointerCapture(e.pointerId); });
+  barEl.addEventListener('pointermove', function (e) { if (seeking) seekTo(e.clientX); });
+  barEl.addEventListener('pointerup', function () { seeking = false; });
+
+  btnMute.addEventListener('click', function () {
+    audio.muted = !audio.muted;
+    btnMute.textContent = audio.muted ? '🔇' : '🔊';
+  });
+  btnFull.addEventListener('click', function () {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+    else document.exitFullscreen && document.exitFullscreen();
+  });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); }
+    else if (e.key === 'f' || e.key === 'F') { btnFull.click(); }
+    else if (e.key === 'l' || e.key === 'L') {
+      lyricsOn = !lyricsOn;
+      document.querySelector('.lyrics').style.opacity = lyricsOn ? '1' : '0';
+    }
+  });
+
+  // ---------- pointer: rotate / zoom / burst ----------
+  stage.addEventListener('pointerdown', function (e) {
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    var dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    yawV += dx * 0.00035;
+    pitchV += dy * 0.00022;
+  });
+  stage.addEventListener('pointerup', function () {
+    dragging = false;
+  });
+  stage.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    zoom = clamp(zoom * Math.exp(-e.deltaY * 0.0011), 0.6, 2.2);
+  }, { passive: false });
+
+  // ---------- render ----------
+  function render(now, dt) {
+    var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    var cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    var focal = 620;
+    var baseR = Math.min(W, H) * 0.33 * zoom;
+
+    analyse();
+
+    var bass = (bandsSmooth[0] + bandsSmooth[1] + bandsSmooth[2]) / 3;
+    var mid = (bandsSmooth[10] + bandsSmooth[14] + bandsSmooth[18]) / 3;
+    var high = (bandsSmooth[24] + bandsSmooth[28] + bandsSmooth[31]) / 3;
+
+    pulse *= Math.exp(-3.4 * dt);
+    shake *= Math.exp(-3.0 * dt);
+    beatFlash *= Math.exp(-4.2 * dt);
+    hueShift += dt * (6 + bass * 40);
+
+    yaw += yawV + dt * (0.08 + mid * 0.55);
+    pitch = clamp(pitch + pitchV, -0.6, 0.6);
+    yawV *= Math.exp(-3.2 * dt);
+    pitchV *= Math.exp(-3.2 * dt);
+
+    // particles into the glow buffer
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.clearRect(0, 0, glow.width, glow.height);
+    gctx.globalCompositeOperation = 'lighter';
+    gctx.setTransform(GS, 0, 0, GS, 0, 0);
+
+    var pulseR = 1 + bass * 0.42 + pulse * 0.30;
+    for (var i = 0; i < N; i++) {
+      var bx = sphX[i], by = sphY[i], bz = sphZ[i];
+      var bandV = bandsSmooth[pBand[i]];
+      var wob = 1 + Math.sin(now * 0.0012 + pPhase[i]) * 0.02 + bandV * 0.55;
+
+      var rr = baseR * pulseR * wob;
+      var x = bx * rr, y = by * rr, z = bz * rr;
+
+      var x1 = x * cosY - z * sinY;
+      var z1 = x * sinY + z * cosY;
+      var y1 = y * cosP - z1 * sinP;
+      var z2 = y * sinP + z1 * cosP;
+
+      var sc = focal / (focal + z2);
+      var sx = CX + x1 * sc;
+      var sy = CY + y1 * sc;
+
+      var depth = clamp((sc - 0.55) / 0.9, 0, 1);
+      var inner = 1 - clamp(Math.abs(rr / baseR), 0, 1);
+      var alpha = (0.10 + 0.55 * depth) * (0.35 + 0.9 * bandV) + high * 0.12 + inner * 0.10;
+      if (alpha <= 0.012) continue;
+      var size = pSize[i] * sc * (0.55 + bandV * 2.4 + pulse * 1.0);
+
+      gctx.globalAlpha = clamp(alpha, 0, 1);
+      var hueIdx = (pHue[i] + Math.floor(hueShift / 26)) % 12;
+      gctx.drawImage(sprites[hueIdx], sx - size * 0.5, sy - size * 0.5, size, size);
+    }
+
+    // ---- background ----
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(gradBg, 0, 0, W, H);
+
+    // nebula wash that follows the bass
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var nebR = Math.max(W, H) * (0.55 + bass * 0.25);
+    ctx.globalAlpha = 0.18 + bass * 0.35;
+    ctx.drawImage(gradNeb, CX - nebR, CY - nebR, nebR * 2, nebR * 2);
+    ctx.restore();
+
+    // ---- bloom + particles ----
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    bctx.clearRect(0, 0, blur.width, blur.height);
+    bctx.filter = 'blur(2px)';
+    bctx.drawImage(glow, 0, 0, blur.width, blur.height);
+    bctx.filter = 'none';
+    ctx.globalAlpha = 0.55 + bass * 0.25;
+    ctx.drawImage(blur, 0, 0, W, H);
+    ctx.globalAlpha = 0.95;
+    ctx.drawImage(glow, 0, 0, W, H);
+    ctx.restore();
+
+    // ---- spectrum ring ----
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var ringR = baseR * 1.30;
+    for (var s = 0; s < 96; s++) {
+      var bv = bandsSmooth[s % 32];
+      if (bv < 0.02) continue;
+      var ang = (s / 96) * TAU + now * 0.00018;
+      var len = 14 + bv * 170;
+      var ca = Math.cos(ang), sa = Math.sin(ang) * 0.42;
+      ctx.globalAlpha = 0.10 + bv * 0.7;
+      ctx.strokeStyle = 'hsla(' + ((hueShift + s * 2.4) % 360) + ',100%,74%,1)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(CX + ca * ringR, CY + sa * ringR);
+      ctx.lineTo(CX + ca * (ringR + len), CY + sa * (ringR + len));
+      ctx.stroke();
+    }
+
+    // oscilloscope ring
+    if (hasAudio && timeData) {
+      var oscR = baseR * 1.62;
+      var amp = baseR * (0.03 + level * 0.22);
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = 'hsla(' + ((hueShift + 180) % 360) + ',100%,82%,1)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (var oi = 0; oi < 256; oi++) {
+        var v = (timeData[Math.floor(oi * timeData.length / 256)] - 128) / 128;
+        var a2 = (oi / 256) * TAU - Math.PI / 2 + now * 0.00022;
+        var rr2 = oscR + v * amp;
+        var px2 = CX + Math.cos(a2) * rr2;
+        var py2 = CY + Math.sin(a2) * rr2 * 0.42;
+        if (oi === 0) ctx.moveTo(px2, py2); else ctx.lineTo(px2, py2);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // ---- beat rings ----
+    if (rings.length) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var ri = rings.length - 1; ri >= 0; ri--) {
+        var rg = rings[ri];
+        rg.t += dt;
+        var k = rg.t / rg.max;
+        if (k >= 1) { rings.splice(ri, 1); continue; }
+        ctx.globalAlpha = (1 - k) * 0.5;
+        ctx.strokeStyle = 'hsla(' + rg.hue + ',100%,75%,1)';
+        ctx.lineWidth = 2.5 * (1 - k) + 0.6;
+        ctx.beginPath();
+        ctx.arc(CX, CY, baseR * (0.4 + k * 1.5), 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // ---- beat flash ----
+    if (beatFlash > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var fr = Math.max(W, H) * 0.9;
+      ctx.globalAlpha = 0.22 * beatFlash;
+      ctx.drawImage(gradFlash, CX - fr, CY - fr, fr * 2, fr * 2);
+      ctx.restore();
+    }
+
+    // ---- shake / vignette ----
+    ctx.drawImage(gradVig, 0, 0, W, H);
+
+    if (beatFlash > 0.02) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.05 * beatFlash;
+      ctx.fillStyle = 'hsla(' + (hueShift % 360) + ',100%,70%,1)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  // small camera shake by offsetting the whole stage transform
+  function loop(t) {
+    var dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0.016;
+    lastT = t;
+    var sx = (Math.random() - 0.5) * shake * 5;
+    var sy = (Math.random() - 0.5) * shake * 5;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.translate(CX + sx, CY + sy);
+    var zoomPulse = 1 + pulse * 0.025;
+    ctx.scale(zoomPulse, zoomPulse);
+    ctx.translate(-CX, -CY);
+    render(t, dt);
+    requestAnimationFrame(loop);
+  }
+  var lastT = 0;
+
+  window.addEventListener('resize', function () {
+    clearTimeout(window.__rt);
+    window.__rt = setTimeout(resize, 140);
+  });
+
+  buildSprites();
+  resize();
+  requestAnimationFrame(loop);
+
+  // optional: ?audio=file.mp3&lrc=file.lrc
+  var params = new URLSearchParams(location.search);
+  var autoAudio = params.get('audio');
+  var autoLrc = params.get('lrc');
+  if (autoAudio) {
+    audio.src = autoAudio;
+    hasAudio = true;
+    dropEl.classList.add('hide');
+  }
+  if (autoLrc) {
+    fetch(autoLrc).then(function (r) { return r.text(); }).then(function (txt) {
+      var parsed = parseLRC(txt);
+      setLyrics(parsed.length ? parsed : plainToLRC(txt, 0));
+    }).catch(function () {});
+  }
+
+  window.__viz = {
+    loadAudio: function (url) { ensureAudioGraph(); audio.src = url; hasAudio = true; dropEl.classList.add('hide'); audio.play().catch(function () {}); },
+    setLyrics: function (arr) { setLyrics(arr); },
+    state: function () { return { hasAudio: hasAudio, lyrics: lyrics.length, t: audio.currentTime, paused: audio.paused }; }
+  };
+})();
+</script>
+</body>
+</html>
