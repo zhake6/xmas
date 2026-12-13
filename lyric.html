@@ -52,6 +52,20 @@
   .finder-tip { margin-top: 8px; font: 300 10.5px/1.7 "Microsoft YaHei"; color: rgba(230,230,240,0.35); }
   .finder-tip b { color: rgba(255,255,255,0.6); font-weight: 500; }
 
+  .lyrpanel {
+    position: fixed; right: 16px; top: 54px; width: 340px; z-index: 37;
+    background: rgba(10,10,16,0.94); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px; box-shadow: 0 16px 50px rgba(0,0,0,0.6);
+    opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  .lyrpanel.open { opacity: 1; transform: none; pointer-events: auto; }
+  .lyrpanel textarea {
+    width: 100%; height: 190px; resize: vertical; border-radius: 8px; padding: 8px 10px;
+    border: 1px solid rgba(255,255,255,0.16); background: #0a0a10; color: #f0f0f8;
+    font: 400 12px/1.7 "Microsoft YaHei"; outline: none;
+  }
+  .lyrpanel textarea:focus { border-color: rgba(255,255,255,0.4); }
+
   .toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%) translateY(8px); padding: 8px 14px; border-radius: 9px; z-index: 40; opacity: 0; background: rgba(14,14,22,0.95); border: 1px solid rgba(255,255,255,0.18); color: #eee; font: 400 12px/1.5 "Microsoft YaHei"; transition: opacity .2s, transform .2s; pointer-events: none; }
   .toast.show { opacity: 1; transform: translateX(-50%); }
 </style>
@@ -72,6 +86,16 @@
 </div>
 
 <button class="open-finder" id="openFinder">🔍 找歌</button>
+<button class="open-finder" id="openLyr" style="right:96px;">✎ 歌词</button>
+
+<div class="lyrpanel" id="lyrpanel">
+  <div class="finder-head"><span>粘贴歌词</span><button class="finder-x" id="lyrClose">✕</button></div>
+  <div class="finder-body">
+    <textarea id="lyrText" placeholder="直接粘贴歌词，一行一句。&#10;如果带 [00:12.34] 时间轴会自动识别。"></textarea>
+    <button class="finder-go" id="lyrApply">应用歌词</button>
+    <div class="finder-tip">没有时间轴也能用：按歌曲时长平均分配，先凑合看。</div>
+  </div>
+</div>
 <div class="finder" id="finder">
   <div class="finder-head"><span>找一首歌</span><button class="finder-x" id="finderClose">✕</button></div>
   <div class="finder-body">
@@ -258,6 +282,7 @@
 
   function setLyrics(list) {
     lyrics = list || [];
+    if (lyrics.length) dropEl.classList.add('hide');
     curIdx = -1;
     lineCache = {};
     glitch = 1;
@@ -421,11 +446,19 @@
         drawGlitchText(sn, W / 2, H * 0.5 + size * 1.15, glitch * 0.4, 0.85);
       }
     } else if (lyrics.length) {
-      var s0 = lineSprite(lyrics[0].text, size * 0.6, '400', 'rgba(235,235,245,0.35)', 'rgba(0,0,0,0.6)');
-      drawGlitchText(s0, W / 2, H * 0.5, 0, 0.8);
+      var s0 = lineSprite(lyrics[0].text, size * 0.6, '400', 'rgba(235,235,245,0.38)', 'rgba(0,0,0,0.6)');
+      drawGlitchText(s0, W / 2, H * 0.5, 0, 0.85);
     } else {
-      var sh = lineSprite('拖入 .lrc 或播放带歌词的歌', size * 0.42, '400', 'rgba(230,230,240,0.28)', null);
-      drawGlitchText(sh, W / 2, H * 0.5, 0, 1);
+      var tipTxt = hasAudio
+        ? '这首歌还没有歌词　·　点右上角 ✎ 粘贴，或把 .lrc 拖进来'
+        : '把 mp3 和 .lrc 一起拖进来　·　或点右上角 🔍 先试听 30 秒';
+      var sh = lineSprite(tipTxt, size * 0.36, '400', 'rgba(235,235,245,0.62)', 'rgba(0,0,0,0.7)');
+      var bounce = 1 + Math.sin(t * 0.002) * 0.01;
+      ctx.save();
+      ctx.translate(W / 2, H * 0.5);
+      ctx.scale(bounce, bounce);
+      drawGlitchText(sh, 0, 0, 0, 0.95);
+      ctx.restore();
     }
 
     // scanlines + grain
@@ -617,6 +650,27 @@
       })
       .catch(function () { resultsEl.innerHTML = '<div class="res-tip">搜索失败</div>'; });
   }
+  var lyrpanel = document.getElementById('lyrpanel');
+  document.getElementById('openLyr').addEventListener('click', function () {
+    lyrpanel.classList.add('open');
+    document.getElementById('lyrText').focus();
+  });
+  document.getElementById('lyrClose').addEventListener('click', function () { lyrpanel.classList.remove('open'); });
+  document.getElementById('lyrApply').addEventListener('click', function () {
+    var txt = document.getElementById('lyrText').value || '';
+    if (!txt.trim()) { toast('先粘贴歌词文本'); return; }
+    var parsed = parseLRC(txt);
+    if (parsed.length) {
+      setLyrics(parsed);
+      toast('已应用 ' + parsed.length + ' 句（按时间轴）');
+    } else {
+      var list = plainToLRC(txt, isFinite(audio.duration) && audio.duration > 4 ? audio.duration : 180);
+      setLyrics(list);
+      toast('已应用 ' + list.length + ' 句（按歌长平均分配）');
+    }
+    lyrpanel.classList.remove('open');
+  });
+
   document.getElementById('finderGo').addEventListener('click', searchOnline);
   finderInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchOnline(); });
 
