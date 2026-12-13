@@ -49,7 +49,7 @@
   }
   .toast.show { opacity: 1; transform: translateX(-50%); }
 
-  .lyrics { position: fixed; left: 0; right: 0; bottom: 12vh; text-align: center; pointer-events: none; z-index: 10; }
+  .lyrics { display: none; }
   .lyr-now {
     font-size: clamp(26px, 2.6vw, 46px); line-height: 1.4; font-weight: 400;
     font-family: "Microsoft YaHei", "PingFang SC", sans-serif; letter-spacing: 2px;
@@ -160,6 +160,16 @@
 </div>
 
 <button class="open-finder" id="openFinder">🔍 找歌</button>
+<button class="open-finder" id="openLyr" style="right:104px;">✎ 歌词</button>
+
+<div class="finder" id="lyrpanel" style="top:58px;">
+  <div class="finder-head"><span class="finder-title">粘贴歌词</span><button class="finder-x" id="lyrClose">✕</button></div>
+  <div class="finder-body">
+    <textarea id="lyrText" style="width:100%;height:180px;resize:vertical;border-radius:9px;padding:8px 10px;border:1px solid rgba(255,150,205,0.28);background:rgba(10,2,10,0.7);color:#ffe6f4;font:400 12px/1.7 'Microsoft YaHei';outline:none;" placeholder="一行一句粘贴歌词。&#10;带 [00:12.34] 会自动识别时间轴。"></textarea>
+    <button class="finder-go" id="lyrApply" style="margin-top:8px;">应用歌词</button>
+    <div class="finder-tip">没时间轴也行：按歌长平均分配。</div>
+  </div>
+</div>
 
 <div class="finder" id="finder">
   <div class="finder-head">
@@ -829,6 +839,79 @@
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }
+
+    drawLyricCanvas(now, bass, pulse);
+  }
+
+  // lyrics drawn on canvas so every character can dance with the beat
+  function drawLyricCanvas(now, bass, beatPulse) {
+    var size = clamp(Math.min(W * 0.042, H * 0.072), 18, 52);
+    var y = H * 0.795;
+    var font = '700 ' + size.toFixed(0) + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = font;
+
+    if (!lyrics.length) {
+      ctx.textAlign = 'center';
+      ctx.font = '400 ' + (size * 0.62).toFixed(0) + 'px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = 'rgba(255,220,240,0.55)';
+      ctx.shadowColor = 'rgba(255,90,170,0.5)';
+      ctx.shadowBlur = 14;
+      ctx.fillText(hasAudio ? '这首歌还没有歌词 · 点右上角 ✎ 粘贴' : '拖入音乐开始 · 或点右上角 🔍 试听 30 秒', CX, y);
+      ctx.restore();
+      return;
+    }
+
+    var idx = lyricIndex < 0 ? 0 : lyricIndex;
+    var line = lyrics[idx];
+    if (!line) { ctx.restore(); return; }
+
+    var t = audio.currentTime;
+    var t0 = line.t;
+    var t1 = lyrics[idx + 1] ? lyrics[idx + 1].t : t0 + 4;
+    var prog = clamp((t - t0) / Math.max(0.4, t1 - t0), 0, 1);
+    var litCount = Math.floor(prog * line.text.length);
+
+    var chars = line.text.split('');
+    var widths = [];
+    var total = 0;
+    for (var i = 0; i < chars.length; i++) {
+      widths[i] = ctx.measureText(chars[i]).width;
+      total += widths[i];
+    }
+
+    var x = CX - total / 2;
+    for (var j = 0; j < chars.length; j++) {
+      var ph = now * 0.0042 + j * 0.62;
+      var dy = Math.sin(ph) * (2 + bass * 20) - beatPulse * 10;
+      var sc = 1 + bass * 0.12 + beatPulse * 0.10;
+      var lit = j < litCount;
+      ctx.save();
+      ctx.translate(x + widths[j] / 2, y + dy);
+      ctx.scale(sc, sc);
+      ctx.font = font;
+      ctx.fillStyle = lit ? '#ffffff' : 'rgba(255,220,240,0.40)';
+      ctx.shadowColor = lit ? 'rgba(255,90,170,0.95)' : 'rgba(255,90,170,0.30)';
+      ctx.shadowBlur = lit ? (16 + bass * 30) : 8;
+      ctx.fillText(chars[j], -widths[j] / 2, 0);
+      ctx.restore();
+      x += widths[j];
+    }
+
+    // next line, smaller and dim
+    if (lyrics[idx + 1]) {
+      var ns = size * 0.56;
+      ctx.font = '400 ' + ns.toFixed(0) + 'px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255,210,235,0.34)';
+      ctx.shadowColor = 'rgba(255,90,170,0.25)';
+      ctx.shadowBlur = 8;
+      ctx.fillText(lyrics[idx + 1].text, CX, y + size * 0.95);
+    }
+    ctx.restore();
   }
 
   // small camera shake by offsetting the whole stage transform
@@ -997,6 +1080,27 @@
     }
     try { localStorage.setItem('viz-last-search', q); } catch (e) {}
   }
+
+  var lyrpanel = document.getElementById('lyrpanel');
+  document.getElementById('openLyr').addEventListener('click', function () {
+    lyrpanel.classList.add('open');
+    document.getElementById('lyrText').focus();
+  });
+  document.getElementById('lyrClose').addEventListener('click', function () { lyrpanel.classList.remove('open'); });
+  document.getElementById('lyrApply').addEventListener('click', function () {
+    var txt = document.getElementById('lyrText').value || '';
+    if (!txt.trim()) { toast('先粘贴歌词'); return; }
+    var parsed = parseLRC(txt);
+    if (parsed.length) {
+      setLyrics(parsed);
+      toast('已应用 ' + parsed.length + ' 句');
+    } else {
+      var list = plainToLRC(txt, isFinite(audio.duration) && audio.duration > 4 ? audio.duration : 180);
+      setLyrics(list);
+      toast('已应用 ' + list.length + ' 句（按歌长平均分配）');
+    }
+    lyrpanel.classList.remove('open');
+  });
 
   document.getElementById('finderGo').addEventListener('click', onlineSearch);
   document.getElementById('finderOpen').addEventListener('click', searchAndOpen);
