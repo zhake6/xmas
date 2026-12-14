@@ -55,12 +55,14 @@
   var gctx = glow.getContext('2d');
   var blur = document.createElement('canvas');
   var bctx = blur.getContext('2d');
-  var GS = 0.62;
+  var GS = 0.92;
 
   var W = 0, H = 0, DPR = 1, CX = 0, CY = 0, BASE = 0;
   var N = 0;
   var tx, ty, tz, curX, curY, curZ, vx, vy, vz, sz, hueIdx, phase, band, isFlame;
-  var targetCake, targetText;
+  var targetCake, targetText, targetHeart;
+  var projX, projY, projB;
+  var fireworks = [];
   var mode = 'cake';          // cake | text
   var morph = 1;             // 0..1 blend toward current mode target
   var yaw = 0, yawV = 0, pitch = -0.12;
@@ -189,24 +191,49 @@
     g.fillText('生日快乐', w / 2, h / 2);
   }
 
+  function drawHeart(g, w, h) {
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    var s = Math.min(w, h) / 40;
+    for (var t = 0; t <= TAU + 0.02; t += 0.02) {
+      var x = 16 * Math.pow(Math.sin(t), 3);
+      var y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      var px = w / 2 + x * s;
+      var py = h / 2 + y * s;
+      if (t === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.closePath();
+    g.fill();
+  }
+
   function sampleShape(w, h, drawFn, n) {
     var c = document.createElement('canvas');
     c.width = w; c.height = h;
     var g = c.getContext('2d');
     drawFn(g, w, h);
     var d = g.getImageData(0, 0, w, h).data;
-    var pts = [];
+    function a(xx, yy) {
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) return 0;
+      return d[(yy * w + xx) * 4 + 3];
+    }
+    var edge = [], inner = [];
     for (var y = 0; y < h; y += 2) {
       for (var x = 0; x < w; x += 2) {
         var i = (y * w + x) * 4;
-        if (d[i + 3] > 110) pts.push([x, y, d[i], d[i + 1], d[i + 2]]);
+        if (d[i + 3] < 110) continue;
+        var p = [x, y, d[i], d[i + 1], d[i + 2]];
+        if (a(x - 3, y) < 110 || a(x + 3, y) < 110 || a(x, y - 3) < 110 || a(x, y + 3) < 110) edge.push(p);
+        else inner.push(p);
       }
     }
+    var pool = edge.concat(inner);
     var out = [];
-    if (!pts.length) return out;
+    if (!pool.length) return out;
     for (var k = 0; k < n; k++) {
-      var p = pts[(Math.random() * pts.length) | 0];
-      out.push(p);
+      var p2;
+      if (edge.length && Math.random() < 0.55) p2 = edge[(Math.random() * edge.length) | 0];
+      else p2 = pool[(Math.random() * pool.length) | 0];
+      out.push(p2);
     }
     return out;
   }
@@ -225,7 +252,8 @@
   function buildParticles() {
     N = Math.round(clamp(W * H / 340, 2000, 4600));
     var cakePts = sampleShape(420, 330, drawCake, N);
-    var textPts = sampleShape(760, 260, drawText, Math.round(N * 0.55));
+    var textPts = sampleShape(760, 260, drawText, Math.round(N * 1.4));
+    var heartPts = sampleShape(420, 360, drawHeart, Math.round(N * 1.2));
     tx = new Float32Array(N); ty = new Float32Array(N); tz = new Float32Array(N);
     curX = new Float32Array(N); curY = new Float32Array(N); curZ = new Float32Array(N);
     vx = new Float32Array(N); vy = new Float32Array(N); vz = new Float32Array(N);
@@ -233,6 +261,8 @@
     band = new Uint8Array(N); isFlame = new Uint8Array(N);
     targetCake = new Float32Array(N * 3);
     targetText = new Float32Array(N * 3);
+    targetHeart = new Float32Array(N * 3);
+    projX = new Float32Array(N); projY = new Float32Array(N); projB = new Uint8Array(N);
 
     // normalise each shape to fill the stage nicely
     function bounds(pts) {
@@ -245,10 +275,11 @@
       }
       return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
     }
-    var cb = bounds(cakePts), tb = bounds(textPts);
+    var cb = bounds(cakePts), tb = bounds(textPts), hb = bounds(heartPts);
     var ck = 1.55 / Math.max(cb.w, cb.h);      // cake fills ~1.55 world units
     var tk = 1.62 / tb.w;                       // text fills ~1.62 units wide
     if (tk * tb.h > 0.85) tk = 0.85 / tb.h;
+    var hk = 1.45 / Math.max(hb.w, hb.h);
 
     for (var i = 0; i < N; i++) {
       var cp = cakePts[i % cakePts.length];
@@ -260,10 +291,15 @@
       targetText[i * 3 + 1] = (tp2[1] - tb.cy) * tk;
       targetText[i * 3 + 2] = rnd(-0.04, 0.04);
 
+      var hp = heartPts[i % heartPts.length];
+      targetHeart[i * 3] = (hp[0] - hb.cx) * hk;
+      targetHeart[i * 3 + 1] = (hp[1] - hb.cy) * hk + 0.02;
+      targetHeart[i * 3 + 2] = rnd(-0.04, 0.04);
+
       curX[i] = targetCake[i * 3] + rnd(-1.2, 1.2);
       curY[i] = targetCake[i * 3 + 1] + rnd(-1.2, 1.2);
       curZ[i] = rnd(-0.2, 0.2);
-      sz[i] = rnd(2.2, 5.5);
+      sz[i] = rnd(1.5, 3.6);
       hueIdx[i] = Math.floor(clamp(rgbToHue(cp[2], cp[3], cp[4]) / 360 * 12, 0, 11));
       phase[i] = rnd(0, TAU);
       band[i] = Math.floor(Math.random() * 32);
@@ -291,8 +327,9 @@
       var hue = i * 30;
       sprites.push(radialSprite(64, [
         [0, 'rgba(255,255,255,1)'],
-        [0.18, 'hsla(' + hue + ',100%,78%,0.95)'],
-        [0.45, 'hsla(' + hue + ',100%,62%,0.32)'],
+        [0.10, 'hsla(' + hue + ',100%,80%,1)'],
+        [0.24, 'hsla(' + hue + ',100%,64%,0.45)'],
+        [0.55, 'hsla(' + hue + ',100%,55%,0)'],
         [1, 'hsla(' + hue + ',100%,55%,0)']
       ]));
     }
@@ -318,11 +355,24 @@
     glow.width = Math.round(W * GS); glow.height = Math.round(H * GS);
     blur.width = Math.max(2, Math.round(W * 0.22)); blur.height = Math.max(2, Math.round(H * 0.22));
     CX = W / 2; CY = H * 0.46;
-    BASE = Math.min(W, H) * 0.42;
+    BASE = Math.min(W, H) * 0.46;
     buildParticles();
   }
 
   // ---------- interaction ----------
+  function fireBurst() {
+    for (var i = 0; i < 3; i++) {
+      var fw = { x: rnd(W * 0.15, W * 0.85), y: rnd(H * 0.12, H * 0.4), t: 0, max: rnd(0.9, 1.4), dots: [] };
+      var col = ['#ff7fc4', '#ffd166', '#8fe4ff', '#c89bff'][(Math.random() * 4) | 0];
+      for (var k = 0; k < 26; k++) {
+        var a = rnd(0, TAU), sp = rnd(60, 220);
+        fw.dots.push({ vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: rnd(1.2, 2.6), c: col });
+      }
+      fireworks.push(fw);
+    }
+    if (fireworks.length > 12) fireworks.splice(0, fireworks.length - 12);
+  }
+
   function sparkBurst(x, y, n, power) {
     for (var i = 0; i < n; i++) {
       var a = rnd(0, TAU), sp = rnd(60, 420) * (power || 1);
@@ -361,14 +411,21 @@
   stage.addEventListener('pointercancel', function () { dragging = false; });
 
   var blown = false;
+  function setMode(m) {
+    mode = m;
+    var btn = document.getElementById('blow');
+    var hint = document.getElementById('hint');
+    if (m === 'cake') { btn.textContent = '🕯 吹蜡烛'; hint.textContent = '点屏幕炸开 · 吹蜡烛 → 生日快乐'; }
+    else if (m === 'text') { btn.textContent = '💗 变成爱心'; hint.textContent = '生日快乐 ❤️ 点屏幕继续玩'; }
+    else { btn.textContent = '🎂 变回蛋糕'; hint.textContent = '愿所有美好都如期而至'; }
+  }
   function blow() {
-    if (blown) { blown = false; mode = 'cake'; morph = 0; document.getElementById('blow').textContent = '🕯 吹蜡烛'; document.getElementById('hint').textContent = '点屏幕炸开 · 吹蜡烛 → 生日快乐'; return; }
-    blown = true;
-    mode = 'text'; morph = 0;
-    document.getElementById('blow').textContent = '🎂 变回蛋糕';
-    document.getElementById('hint').textContent = '生日快乐 ❤️ 点屏幕继续玩';
+    if (mode === 'cake') setMode('text');
+    else if (mode === 'text') setMode('heart');
+    else setMode('cake');
     flashAmt = 1; pulse = 1.2;
-    sparkBurst(CX, CY - BASE * 0.25, 90, 1.6);
+    sparkBurst(CX, CY - BASE * 0.22, 90, 1.6);
+    fireBurst();
     if (AC) {
       var t = AC.currentTime;
       [C5, E5, G5, C5 * 2].forEach(function (f, i) { bell(f, t + i * 0.12, 1.4, 0.14); });
@@ -378,7 +435,7 @@
   document.getElementById('blow').addEventListener('click', function (e) { e.stopPropagation(); initAudio(); blow(); });
 
   // ---------- render ----------
-  var last = 0;
+  var last = 0, fwT = 0;
   function loop(t) {
     var dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016;
     last = t;
@@ -399,11 +456,15 @@
     pulse *= Math.exp(-3.4 * dt);
     flashAmt *= Math.exp(-4 * dt);
 
+    fwT += dt;
+    if (fwT > 1.7) { fwT = 0; fireBurst(); }
+
     // morph
     morph = Math.min(1, morph + dt / 0.9);
     var ease = morph < 0.5 ? 2 * morph * morph : 1 - Math.pow(-2 * morph + 2, 2) / 2;
-    var fromT = mode === 'text' ? targetCake : targetText;
-    var toT = mode === 'text' ? targetText : targetCake;
+    var TARGETS = { cake: targetCake, text: targetText, heart: targetHeart };
+    var toT = TARGETS[mode] || targetCake;
+    var fromT = toT; // spring drives the morph, no blend needed
 
     yaw += yawV + dt * (0.10 + level * 0.4) * (mode === 'text' ? 0.3 : 1);
     yawV *= Math.exp(-3 * dt);
@@ -449,11 +510,14 @@
       var tw = 0.6 + 0.4 * Math.sin(t * 0.002 + phase[i]);
       var alpha = (0.18 + 0.55 * depth) * (0.45 + 0.8 * bandV) * (0.75 + 0.25 * tw);
       if (mode === 'cake' && isFlame[i] && !blown) alpha *= 1.6;
-      if (mode === 'text') alpha *= 0.62;
+      if (mode === 'text') alpha *= 0.78;
       if (alpha <= 0.012) continue;
-      var size = sz[i] * sc * (0.7 + bandV * 1.8 + pulse * 0.6) * (mode === 'text' ? 0.8 : 1);
+      var size = sz[i] * sc * (0.9 + bandV * 2.0 + pulse * 0.7) * (mode === 'text' ? 0.95 : 1);
       gctx.globalAlpha = clamp(alpha, 0, 1);
       gctx.drawImage(sprites[hueIdx[i]], sx - size * 0.5, sy - size * 0.5, size, size);
+
+      projX[i] = sx; projY[i] = sy;
+      projB[i] = alpha > 0.55 ? 2 : (alpha > 0.28 ? 1 : 0);
     }
 
     // spark particles
@@ -475,6 +539,14 @@
     ctx.globalAlpha = 1;
     ctx.drawImage(gradBg, 0, 0, W, H);
 
+    // soft glow behind the shape
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var bgR = Math.max(W, H) * (0.55 + level * 0.2);
+    ctx.globalAlpha = 0.16 + level * 0.25;
+    ctx.drawImage(gradFlash, CX - bgR, CY - bgR, bgR * 2, bgR * 2);
+    ctx.restore();
+
     // bloom + sharp
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -487,6 +559,39 @@
     ctx.globalAlpha = 0.95;
     ctx.drawImage(glow, 0, 0, W, H);
     ctx.restore();
+
+    // crisp core dots: keeps the cloud sharp instead of pure haze
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var dotCols = ['rgba(255,238,250,0.26)', 'rgba(255,244,252,0.46)', 'rgba(255,252,255,0.82)'];
+    var dotSize = 1.25;
+    for (var pb = 0; pb < 3; pb++) {
+      ctx.fillStyle = dotCols[pb];
+      for (var pi = 0; pi < N; pi++) {
+        if (projB[pi] !== pb) continue;
+        ctx.fillRect(projX[pi] - dotSize * 0.5, projY[pi] - dotSize * 0.5, dotSize, dotSize);
+      }
+    }
+    ctx.restore();
+
+    // fireworks in the background
+    for (var fw = fireworks.length - 1; fw >= 0; fw--) {
+      var fo = fireworks[fw];
+      fo.t += dt;
+      var fk = fo.t / fo.max;
+      if (fk >= 1) { fireworks.splice(fw, 1); continue; }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (1 - fk) * 0.9;
+      for (var fd = 0; fd < fo.dots.length; fd++) {
+        var dd = fo.dots[fd];
+        var dx = fo.x + dd.vx * fo.t;
+        var dy = fo.y + dd.vy * fo.t + 60 * fo.t * fo.t;
+        ctx.fillStyle = dd.c;
+        ctx.beginPath(); ctx.arc(dx, dy, dd.r * (1 - fk * 0.5), 0, TAU); ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // flash
     if (flashAmt > 0.02) {
@@ -501,7 +606,7 @@
     ctx.drawImage(gradVig, 0, 0, W, H);
 
     // small caption once text has formed
-    if (mode === 'text' && morph > 0.85) {
+    if (mode !== 'cake' && morph > 0.85) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
