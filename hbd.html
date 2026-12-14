@@ -184,7 +184,7 @@
   }
 
   function drawText(g, w, h) {
-    g.font = '700 150px "Microsoft YaHei", "PingFang SC", sans-serif';
+    g.font = '900 170px "Microsoft YaHei", "PingFang SC", "SimHei", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = '#ffffff';
@@ -249,11 +249,148 @@
   }
 
   // ---------- particles ----------
+  // ---------- real 3D shapes (no flat cut-outs) ----------
+  function bounds3(pts) {
+    var mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9, mnz = 1e9, mxz = -1e9;
+    for (var k = 0; k < pts.length; k++) {
+      var p = pts[k];
+      if (p[0] < mnx) mnx = p[0]; if (p[0] > mxx) mxx = p[0];
+      if (p[1] < mny) mny = p[1]; if (p[1] > mxy) mxy = p[1];
+      if (p[2] < mnz) mnz = p[2]; if (p[2] > mxz) mxz = p[2];
+    }
+    return { cx: (mnx + mxx) / 2, cy: (mny + mxy) / 2, cz: (mnz + mxz) / 2, w: Math.max(1e-3, mxx - mnx), h: Math.max(1e-3, mxy - mny), d: Math.max(1e-3, mxz - mnz) };
+  }
+
+  function genCake3D(n) {
+    var out = [];
+    function add(x, y, z, hue, flame) { out.push([x, -y, z, hue, flame || 0]); }
+    function cyl(cx, cy, r, h, hue, count) {
+      for (var k = 0; k < count; k++) {
+        var a = rnd(0, TAU), u = Math.random();
+        if (u < 0.52) {
+          var y = cy + rnd(-h / 2, h / 2);
+          add(cx + Math.cos(a) * r, y, Math.sin(a) * r, hue);
+        } else if (u < 0.80) {
+          // interior volume, keeps the tier from looking hollow
+          var rv = r * Math.sqrt(Math.random());
+          var yv = cy + rnd(-h / 2, h / 2);
+          add(cx + Math.cos(a) * rv, yv, Math.sin(a) * rv, hue);
+        } else if (u < 0.93) {
+          var rr = r * Math.sqrt(Math.random());
+          add(cx + Math.cos(a) * rr, cy + h / 2, Math.sin(a) * rr, hue);
+        } else {
+          add(cx + Math.cos(a) * r * 0.97, cy - h / 2, Math.sin(a) * r * 0.97, hue);
+        }
+      }
+    }
+    // plate (disc)
+    var pc = Math.round(n * 0.05);
+    for (var i = 0; i < pc; i++) {
+      var a0 = rnd(0, TAU), r0 = rnd(0.55, 1.0);
+      add(Math.cos(a0) * r0, -0.62 + rnd(-0.01, 0.01), Math.sin(a0) * r0, 285);
+    }
+    // three tiers: pink / cream / pink
+    var t1 = Math.round(n * 0.34), t2 = Math.round(n * 0.26), t3 = Math.round(n * 0.18);
+    cyl(0, -0.42, 0.80, 0.34, 335, t1);
+    cyl(0, -0.10, 0.56, 0.32, 40, t2);
+    cyl(0, 0.18, 0.34, 0.28, 345, t3);
+    // frosting beads around every tier top
+    function rim(r, y, count) {
+      for (var k = 0; k < count; k++) {
+        var a = rnd(0, TAU);
+        add(Math.cos(a) * r, y + rnd(-0.02, 0.03), Math.sin(a) * r, 350);
+      }
+    }
+    rim(0.80, -0.25, Math.round(n * 0.05));
+    rim(0.56, 0.06, Math.round(n * 0.04));
+    rim(0.34, 0.32, Math.round(n * 0.03));
+    // candles + flames
+    var hues = [335, 45, 190, 270, 20];
+    var cxs = [-0.22, -0.11, 0, 0.11, 0.22];
+    for (var c = 0; c < 5; c++) {
+      var cc = Math.round(n * 0.022);
+      for (var k2 = 0; k2 < cc; k2++) {
+        var a2 = rnd(0, TAU);
+        add(cxs[c] + Math.cos(a2) * 0.030, rnd(0.32, 0.52), Math.sin(a2) * 0.030, hues[c], 0);
+      }
+      var fc = Math.round(n * 0.012);
+      for (var k3 = 0; k3 < fc; k3++) {
+        var a3 = rnd(0, TAU), u3 = rnd(0, TAU), v3 = Math.random();
+        var fy = 0.58 + Math.sin(u3) * 0.055;
+        var fr = 0.030 * Math.sqrt(v3);
+        add(cxs[c] + Math.cos(a3) * fr, fy, Math.sin(a3) * fr, 45, 1);
+      }
+    }
+    if (!out.length) return out;
+    while (out.length < n) out.push(out[(Math.random() * out.length) | 0]);
+    return out.slice(0, n);
+  }
+
+  function genText3D(n) {
+    var pts2 = sampleShape(760, 260, drawText, n);
+    var b = { minX: 1e9, maxX: -1e9, minY: 1e9, maxY: -1e9 };
+    for (var k = 0; k < pts2.length; k++) {
+      if (pts2[k][0] < b.minX) b.minX = pts2[k][0];
+      if (pts2[k][0] > b.maxX) b.maxX = pts2[k][0];
+      if (pts2[k][1] < b.minY) b.minY = pts2[k][1];
+      if (pts2[k][1] > b.maxY) b.maxY = pts2[k][1];
+    }
+    var cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+    var w = Math.max(1, b.maxX - b.minX);
+    var h = Math.max(1, b.maxY - b.minY);
+    var s = 0.62 / h;
+    if (s * w > 1.90) s = 1.90 / w;
+    var depth = 0.17;
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var p = pts2[i % pts2.length];
+      var x = (p[0] - cx) * s;
+      var y = (p[1] - cy) * s;
+      // extrude: most particles inside the slab, some on the two faces
+      var z = (Math.random() < 0.55) ? (Math.random() < 0.5 ? -depth : depth) : rnd(-depth, depth);
+      out.push([x, y, z, 335, 0]);
+    }
+    return out;
+  }
+
+  function genHeart3D(n) {
+    var pts2 = sampleShape(420, 360, drawHeart, n);
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (var k = 0; k < pts2.length; k++) {
+      if (pts2[k][0] < minX) minX = pts2[k][0];
+      if (pts2[k][0] > maxX) maxX = pts2[k][0];
+      if (pts2[k][1] < minY) minY = pts2[k][1];
+      if (pts2[k][1] > maxY) maxY = pts2[k][1];
+    }
+    var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    var s = 1.35 / Math.max(maxX - minX, maxY - minY);
+    var halfW = Math.max(1, (maxX - minX) / 2), halfH = Math.max(1, (maxY - minY) / 2);
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var p = pts2[i % pts2.length];
+      var x = (p[0] - cx) * s;
+      var y = (p[1] - cy) * s;
+      // puffiness: thicker in the middle, thin at the contour
+      var nx = (p[0] - cx) / halfW, ny = (p[1] - cy) / halfH;
+      var d = clamp(Math.sqrt(nx * nx + ny * ny) / 1.25, 0, 1);
+      var z = Math.sqrt(Math.max(0, 1 - d * d)) * 0.38 * (Math.random() < 0.5 ? -1 : 1);
+      var hue = 330 + Math.round(rnd(-14, 14));
+      out.push([x, y + 0.02, z, hue, 0]);
+    }
+    return out;
+  }
+
+  function fillTarget(arr, pts, N) {
+    for (var i = 0; i < N; i++) {
+      var p = pts[i % pts.length];
+      arr[i * 3] = p[0];
+      arr[i * 3 + 1] = p[1];
+      arr[i * 3 + 2] = p[2];
+    }
+  }
+
   function buildParticles() {
-    N = Math.round(clamp(W * H / 340, 2000, 4600));
-    var cakePts = sampleShape(420, 330, drawCake, N);
-    var textPts = sampleShape(760, 260, drawText, Math.round(N * 1.4));
-    var heartPts = sampleShape(420, 360, drawHeart, Math.round(N * 1.2));
+    N = Math.round(clamp(W * H / 300, 2600, 5200));
     tx = new Float32Array(N); ty = new Float32Array(N); tz = new Float32Array(N);
     curX = new Float32Array(N); curY = new Float32Array(N); curZ = new Float32Array(N);
     vx = new Float32Array(N); vy = new Float32Array(N); vz = new Float32Array(N);
@@ -264,47 +401,32 @@
     targetHeart = new Float32Array(N * 3);
     projX = new Float32Array(N); projY = new Float32Array(N); projB = new Uint8Array(N);
 
-    // normalise each shape to fill the stage nicely
-    function bounds(pts) {
-      var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-      for (var k = 0; k < pts.length; k++) {
-        if (pts[k][0] < minX) minX = pts[k][0];
-        if (pts[k][0] > maxX) maxX = pts[k][0];
-        if (pts[k][1] < minY) minY = pts[k][1];
-        if (pts[k][1] > maxY) maxY = pts[k][1];
-      }
-      return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+    var cakePts = genCake3D(N);
+    for (var ci2 = 0; ci2 < cakePts.length; ci2++) {
+      cakePts[ci2][0] *= 1.18; cakePts[ci2][1] *= 1.18; cakePts[ci2][2] *= 1.18;
     }
-    var cb = bounds(cakePts), tb = bounds(textPts), hb = bounds(heartPts);
-    var ck = 1.55 / Math.max(cb.w, cb.h);      // cake fills ~1.55 world units
-    var tk = 1.62 / tb.w;                       // text fills ~1.62 units wide
-    if (tk * tb.h > 0.85) tk = 0.85 / tb.h;
-    var hk = 1.45 / Math.max(hb.w, hb.h);
+    var textPts = genText3D(Math.round(N * 1.1));
+    var heartPts = genHeart3D(Math.round(N * 1.1));
+    fillTarget(targetCake, cakePts, N);
+    fillTarget(targetText, textPts, N);
+    fillTarget(targetHeart, heartPts, N);
 
     for (var i = 0; i < N; i++) {
       var cp = cakePts[i % cakePts.length];
-      var tp2 = textPts[i % textPts.length];
-      targetCake[i * 3] = (cp[0] - cb.cx) * ck;
-      targetCake[i * 3 + 1] = (cp[1] - cb.cy) * ck + 0.04;
-      targetCake[i * 3 + 2] = rnd(-0.04, 0.04);
-      targetText[i * 3] = (tp2[0] - tb.cx) * tk;
-      targetText[i * 3 + 1] = (tp2[1] - tb.cy) * tk;
-      targetText[i * 3 + 2] = rnd(-0.04, 0.04);
-
+      var tp = textPts[i % textPts.length];
       var hp = heartPts[i % heartPts.length];
-      targetHeart[i * 3] = (hp[0] - hb.cx) * hk;
-      targetHeart[i * 3 + 1] = (hp[1] - hb.cy) * hk + 0.02;
-      targetHeart[i * 3 + 2] = rnd(-0.04, 0.04);
-
       curX[i] = targetCake[i * 3] + rnd(-1.2, 1.2);
       curY[i] = targetCake[i * 3 + 1] + rnd(-1.2, 1.2);
-      curZ[i] = rnd(-0.2, 0.2);
+      curZ[i] = rnd(-0.6, 0.6);
       sz[i] = rnd(1.5, 3.6);
-      hueIdx[i] = Math.floor(clamp(rgbToHue(cp[2], cp[3], cp[4]) / 360 * 12, 0, 11));
+      // colour follows the cake; text and heart keep their own tint
+      var hue = cp[3];
+      if (i % 3 === 1) hue = tp[3];
+      else if (i % 3 === 2) hue = hp[3];
+      hueIdx[i] = Math.floor(clamp(hue / 360 * 12, 0, 11));
       phase[i] = rnd(0, TAU);
       band[i] = Math.floor(Math.random() * 32);
-      // flames: top area of the candle region
-      isFlame[i] = (cp[1] < 100 && cp[0] > 130 && cp[0] < 250) ? 1 : 0;
+      isFlame[i] = cp[4] ? 1 : 0;
       if (isFlame[i]) hueIdx[i] = 2;
     }
   }
@@ -510,9 +632,9 @@
       var tw = 0.6 + 0.4 * Math.sin(t * 0.002 + phase[i]);
       var alpha = (0.18 + 0.55 * depth) * (0.45 + 0.8 * bandV) * (0.75 + 0.25 * tw);
       if (mode === 'cake' && isFlame[i] && !blown) alpha *= 1.6;
-      if (mode === 'text') alpha *= 0.78;
+      if (mode === 'text') alpha *= 0.95;
       if (alpha <= 0.012) continue;
-      var size = sz[i] * sc * (0.9 + bandV * 2.0 + pulse * 0.7) * (mode === 'text' ? 0.95 : 1);
+      var size = sz[i] * sc * (0.9 + bandV * 2.0 + pulse * 0.7) * (mode === 'text' ? 1.08 : 1);
       gctx.globalAlpha = clamp(alpha, 0, 1);
       gctx.drawImage(sprites[hueIdx[i]], sx - size * 0.5, sy - size * 0.5, size, size);
 
@@ -630,6 +752,8 @@
 
   window.__bday = {
     blow: blow,
+    _targets: function () { return { text: Array.from(targetText), cake: Array.from(targetCake), heart: Array.from(targetHeart) }; },
+    _probe: function () { return sampleShape(760, 260, drawText, 2000); },
     state: function () { return { mode: mode, morph: morph, level: level, n: N }; }
   };
 
