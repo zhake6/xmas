@@ -139,6 +139,8 @@
   var stars = [];
   var last = 0;
   var celebrated = false;
+  var sparks = [];
+  var analyser = null, freq = null, audioLevel = 0, lastBeat = 0;
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -230,6 +232,34 @@
   }
   function burst(x, y, n) { spawnConfetti(x, y, n, 1); }
 
+  // ---------- glowing particles (music + touch reactive) ----------
+  function addSpark(x, y, vx, vy, size, life, color) {
+    sparks.push({ x: x, y: y, vx: vx, vy: vy, size: size, life: life, max: life, color: color });
+    if (sparks.length > 700) sparks.splice(0, sparks.length - 700);
+  }
+
+  function sparkBurst(x, y, n, power) {
+    for (var i = 0; i < n; i++) {
+      var a = rnd(0, TAU), sp = rnd(40, 260) * (power || 1);
+      addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rnd(2, 5), rnd(0.6, 1.4), PAL[(Math.random() * PAL.length) | 0]);
+    }
+  }
+
+  window.addEventListener('pointermove', function (e) {
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      // hover: a very light dust
+      if (Math.random() < 0.5) addSpark(e.clientX + rnd(-6, 6), e.clientY + rnd(-6, 6), rnd(-12, 12), rnd(-30, -6), rnd(1.5, 3), rnd(0.4, 0.9), PAL[(Math.random() * PAL.length) | 0]);
+      return;
+    }
+    for (var i = 0; i < 2; i++) {
+      addSpark(e.clientX + rnd(-8, 8), e.clientY + rnd(-8, 8), rnd(-35, 35), rnd(-70, -10), rnd(2, 5), rnd(0.5, 1.2), PAL[(Math.random() * PAL.length) | 0]);
+    }
+  }, { passive: true });
+
+  window.addEventListener('pointerdown', function (e) {
+    sparkBurst(e.clientX, e.clientY, 16, 1);
+  }, { passive: true });
+
   // ---------- canvas ----------
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -304,6 +334,29 @@
       ctx.restore();
     }
 
+    // glowing particles
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var k = sparks.length - 1; k >= 0; k--) {
+      var sp2 = sparks[k];
+      sp2.life -= dt;
+      if (sp2.life <= 0) { sparks.splice(k, 1); continue; }
+      sp2.vy += 60 * dt;
+      sp2.vx *= (1 - 0.8 * dt);
+      sp2.x += sp2.vx * dt;
+      sp2.y += sp2.vy * dt;
+      var k2 = sp2.life / sp2.max;
+      var rad = sp2.size * (0.5 + k2);
+      var grd = ctx.createRadialGradient(sp2.x, sp2.y, 0, sp2.x, sp2.y, rad * 2.6);
+      grd.addColorStop(0, sp2.color);
+      grd.addColorStop(0.4, sp2.color);
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = clamp(k2, 0, 1) * 0.85;
+      ctx.fillStyle = grd;
+      ctx.beginPath(); ctx.arc(sp2.x, sp2.y, rad * 2.6, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+
     // confetti
     for (var c = confetti.length - 1; c >= 0; c--) {
       var p = confetti[c];
@@ -328,6 +381,25 @@
   function loop(t) {
     var dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016;
     last = t;
+
+    // listen to the music
+    if (analyser) {
+      analyser.getByteFrequencyData(freq);
+      var sum = 0;
+      for (var fi = 1; fi < 10; fi++) sum += freq[fi];
+      var lv = sum / 9 / 255;
+      audioLevel += (lv - audioLevel) * 0.25;
+      if (audioLevel > 0.12 && t - lastBeat > 240) {
+        lastBeat = t;
+        var cr = document.getElementById('cake').getBoundingClientRect();
+        sparkBurst(cr.left + cr.width / 2, cr.top + cr.height * 0.12, 6 + Math.floor(audioLevel * 14), 0.7);
+      }
+    }
+
+    // ambient drifting particles
+    if (Math.random() < 0.35) {
+      addSpark(rnd(0, W), H + 8, rnd(-10, 10), -rnd(20, 60), rnd(1.5, 3.5), rnd(2.5, 5), PAL[(Math.random() * PAL.length) | 0]);
+    }
     // gentle confetti rain
     rainT += dt;
     if (rainT > 0.22) {
@@ -338,6 +410,8 @@
         color: PAL[(Math.random() * PAL.length) | 0], life: rnd(4, 7), max: 7
       });
     }
+    var cakeEl = document.getElementById('cake');
+    if (cakeEl) cakeEl.style.transform = 'scale(' + (1 + audioLevel * 0.045).toFixed(4) + ')';
     drawScene(t, dt);
     requestAnimationFrame(loop);
   }
@@ -360,7 +434,12 @@
     AC = new Ctor();
     master = AC.createGain();
     master.gain.value = 0.55;
-    master.connect(AC.destination);
+    analyser = AC.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.7;
+    freq = new Uint8Array(analyser.frequencyBinCount);
+    master.connect(analyser);
+    analyser.connect(AC.destination);
     scheduleLoop();
   }
 
