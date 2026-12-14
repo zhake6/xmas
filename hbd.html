@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07030f">
+<title>生日快乐 · 粒子蛋糕</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07030f; }
+  body { position: fixed; inset: 0; height: 100dvh; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #ffe6f4; user-select: none; touch-action: none; }
+  #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center; pointer-events: none; z-index: 5; }
+  .hint { font: 400 clamp(12px, 3.4vw, 15px)/1.5 "Microsoft YaHei"; letter-spacing: 1.5px; color: rgba(255,225,240,0.7); transition: opacity .4s; }
+  .btn {
+    margin-top: 10px; padding: 10px 26px; border-radius: 999px; cursor: pointer; pointer-events: auto;
+    border: 1px solid rgba(255,160,210,0.6); background: rgba(255,80,160,0.18);
+    color: #fff; font: 400 13px/1 "Microsoft YaHei"; letter-spacing: 3px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    transition: transform .15s, background .2s;
+  }
+  .btn:active { transform: scale(.95); background: rgba(255,80,160,0.4); }
+  .music {
+    position: absolute; right: 16px; top: max(16px, env(safe-area-inset-top));
+    width: 42px; height: 42px; border-radius: 50%; cursor: pointer; z-index: 6;
+    border: 1px solid rgba(255,160,210,0.4); background: rgba(30,8,26,0.5);
+    color: #ffd9ee; font-size: 17px; display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(8px);
+  }
+  .music.off { opacity: .4; }
+  .to {
+    position: absolute; left: 0; right: 0; top: max(14px, env(safe-area-inset-top));
+    text-align: center; font: 400 clamp(13px, 3.8vw, 17px)/1.4 "Microsoft YaHei";
+    color: rgba(255,220,240,0.75); letter-spacing: 2px; z-index: 5; pointer-events: none;
+  }
+  .to b { color: #fff; text-shadow: 0 0 14px rgba(255,120,190,0.9); }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="to" id="to">Happy Birthday</div>
+<div class="hud">
+  <div class="hint" id="hint">点屏幕炸开 · 吹蜡烛 → 生日快乐</div>
+  <button class="btn" id="blow">🕯 吹蜡烛</button>
+</div>
+<button class="music" id="music">♫</button>
+
+<script>
+(function () {
+  'use strict';
+  var TAU = Math.PI * 2;
+  var stage = document.getElementById('stage');
+  var ctx = stage.getContext('2d');
+  var glow = document.createElement('canvas');
+  var gctx = glow.getContext('2d');
+  var blur = document.createElement('canvas');
+  var bctx = blur.getContext('2d');
+  var GS = 0.62;
+
+  var W = 0, H = 0, DPR = 1, CX = 0, CY = 0, BASE = 0;
+  var N = 0;
+  var tx, ty, tz, curX, curY, curZ, vx, vy, vz, sz, hueIdx, phase, band, isFlame;
+  var targetCake, targetText;
+  var mode = 'cake';          // cake | text
+  var morph = 1;             // 0..1 blend toward current mode target
+  var yaw = 0, yawV = 0, pitch = -0.12;
+  var dragging = false, lastX = 0, lastY = 0;
+  var pulse = 0, shake = 0, flashAmt = 0;
+  var sparks = [];
+
+  var sprites = [];
+  var gradBg, gradVig, gradFlash;
+
+  // ---------- audio ----------
+  var AC = null, master = null, analyser = null, freq = null, musicOn = true, melodyTimer = null;
+  var E4 = 329.63, F4 = 349.23, G4 = 392.00, A4 = 440.00, B4 = 493.88, C5 = 523.25, D5 = 587.33, E5 = 659.25, F5 = 698.46, G5 = 783.99;
+  var MELODY = [
+    [G4, 0.5], [G4, 0.5], [A4, 1], [G4, 1], [C5, 1], [B4, 1.7],
+    [G4, 0.5], [G4, 0.5], [A4, 1], [G4, 1], [D5, 1], [C5, 1.7],
+    [G4, 0.5], [G4, 0.5], [G5, 1], [E5, 1], [C5, 1], [B4, 1], [A4, 1.7],
+    [F5, 0.5], [F5, 0.5], [E5, 1], [C5, 1], [D5, 1], [C5, 2.2]
+  ];
+  var BEAT = 0.55;
+  var level = 0, lastBeat = 0;
+
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+
+  function initAudio() {
+    if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    AC = new Ctor();
+    master = AC.createGain();
+    master.gain.value = 0.55;
+    analyser = AC.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.7;
+    freq = new Uint8Array(analyser.frequencyBinCount);
+    master.connect(analyser);
+    analyser.connect(AC.destination);
+    if (musicOn) scheduleLoop();
+  }
+
+  function bell(freqHz, t, dur, vol) {
+    if (!AC) return;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.connect(master);
+    var parts = [[1, 1], [2.01, 0.35], [3.0, 0.12]];
+    for (var i = 0; i < parts.length; i++) {
+      var o = AC.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freqHz * parts[i][0];
+      var gg = AC.createGain();
+      gg.gain.value = parts[i][1];
+      o.connect(gg); gg.connect(g);
+      o.start(t); o.stop(t + dur + 0.05);
+    }
+  }
+
+  function scheduleLoop() {
+    if (!AC || !musicOn) return;
+    var t = AC.currentTime + 0.1;
+    for (var i = 0; i < MELODY.length; i++) {
+      bell(MELODY[i][0], t, MELODY[i][1] * BEAT * 1.6, 0.16);
+      t += MELODY[i][1] * BEAT;
+    }
+    var total = t - (AC.currentTime + 0.1);
+    melodyTimer = setTimeout(function () { if (musicOn) scheduleLoop(); }, (total + 0.6) * 1000);
+  }
+
+  document.getElementById('music').addEventListener('click', function (e) {
+    e.stopPropagation();
+    initAudio();
+    musicOn = !musicOn;
+    this.classList.toggle('off', !musicOn);
+    if (musicOn) scheduleLoop();
+    else if (melodyTimer) { clearTimeout(melodyTimer); melodyTimer = null; }
+  });
+
+  // ---------- shape sampling ----------
+  function drawCake(g, w, h) {
+    function rr(x, y, ww, hh, r) {
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.arcTo(x + ww, y, x + ww, y + hh, r);
+      g.arcTo(x + ww, y + hh, x, y + hh, r);
+      g.arcTo(x, y + hh, x, y, r);
+      g.arcTo(x, y, x + ww, y, r);
+      g.closePath(); g.fill();
+    }
+    // plate
+    g.fillStyle = '#e8e0ff';
+    g.beginPath(); g.ellipse(210, 300, 168, 16, 0, 0, TAU); g.fill();
+    // tiers
+    g.fillStyle = '#ff7fb8';
+    rr(48, 228, 284, 66, 14);
+    g.fillStyle = '#ffd7a8';
+    rr(86, 160, 208, 62, 14);
+    g.fillStyle = '#ffc0dc';
+    rr(126, 100, 128, 56, 14);
+    // frosting
+    g.fillStyle = '#fff4fb';
+    for (var x = 58; x < 330; x += 34) { g.beginPath(); g.ellipse(x, 232, 19, 13, 0, 0, TAU); g.fill(); }
+    for (var x2 = 96; x2 < 292; x2 += 32) { g.beginPath(); g.ellipse(x2, 164, 17, 12, 0, 0, TAU); g.fill(); }
+    for (var x3 = 136; x3 < 252; x3 += 30) { g.beginPath(); g.ellipse(x3, 104, 15, 11, 0, 0, TAU); g.fill(); }
+    // candles
+    var cols = ['#ff6fae', '#ffd166', '#7ce0ff', '#b58cff', '#ff8f6b'];
+    var xs = [146, 168, 190, 212, 234];
+    for (var i = 0; i < 5; i++) {
+      g.fillStyle = cols[i];
+      rr(xs[i] - 5, 100, 10, 44, 4);
+      // flame
+      g.fillStyle = '#ffd166';
+      g.beginPath(); g.ellipse(xs[i], 84, 7, 13, 0, 0, TAU); g.fill();
+      g.fillStyle = '#fff8d0';
+      g.beginPath(); g.ellipse(xs[i], 88, 3.4, 6.5, 0, 0, TAU); g.fill();
+    }
+  }
+
+  function drawText(g, w, h) {
+    g.font = '700 150px "Microsoft YaHei", "PingFang SC", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.fillText('生日快乐', w / 2, h / 2);
+  }
+
+  function sampleShape(w, h, drawFn, n) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    drawFn(g, w, h);
+    var d = g.getImageData(0, 0, w, h).data;
+    var pts = [];
+    for (var y = 0; y < h; y += 2) {
+      for (var x = 0; x < w; x += 2) {
+        var i = (y * w + x) * 4;
+        if (d[i + 3] > 110) pts.push([x, y, d[i], d[i + 1], d[i + 2]]);
+      }
+    }
+    var out = [];
+    if (!pts.length) return out;
+    for (var k = 0; k < n; k++) {
+      var p = pts[(Math.random() * pts.length) | 0];
+      out.push(p);
+    }
+    return out;
+  }
+
+  function rgbToHue(r, g, b) {
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx === mn) return 0;
+    var d = mx - mn, h;
+    if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0));
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    return h * 60;
+  }
+
+  // ---------- particles ----------
+  function buildParticles() {
+    N = Math.round(clamp(W * H / 340, 2000, 4600));
+    var cakePts = sampleShape(420, 330, drawCake, N);
+    var textPts = sampleShape(760, 260, drawText, Math.round(N * 0.55));
+    tx = new Float32Array(N); ty = new Float32Array(N); tz = new Float32Array(N);
+    curX = new Float32Array(N); curY = new Float32Array(N); curZ = new Float32Array(N);
+    vx = new Float32Array(N); vy = new Float32Array(N); vz = new Float32Array(N);
+    sz = new Float32Array(N); hueIdx = new Uint8Array(N); phase = new Float32Array(N);
+    band = new Uint8Array(N); isFlame = new Uint8Array(N);
+    targetCake = new Float32Array(N * 3);
+    targetText = new Float32Array(N * 3);
+
+    // normalise each shape to fill the stage nicely
+    function bounds(pts) {
+      var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+      for (var k = 0; k < pts.length; k++) {
+        if (pts[k][0] < minX) minX = pts[k][0];
+        if (pts[k][0] > maxX) maxX = pts[k][0];
+        if (pts[k][1] < minY) minY = pts[k][1];
+        if (pts[k][1] > maxY) maxY = pts[k][1];
+      }
+      return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+    }
+    var cb = bounds(cakePts), tb = bounds(textPts);
+    var ck = 1.55 / Math.max(cb.w, cb.h);      // cake fills ~1.55 world units
+    var tk = 1.62 / tb.w;                       // text fills ~1.62 units wide
+    if (tk * tb.h > 0.85) tk = 0.85 / tb.h;
+
+    for (var i = 0; i < N; i++) {
+      var cp = cakePts[i % cakePts.length];
+      var tp2 = textPts[i % textPts.length];
+      targetCake[i * 3] = (cp[0] - cb.cx) * ck;
+      targetCake[i * 3 + 1] = (cp[1] - cb.cy) * ck + 0.04;
+      targetCake[i * 3 + 2] = rnd(-0.04, 0.04);
+      targetText[i * 3] = (tp2[0] - tb.cx) * tk;
+      targetText[i * 3 + 1] = (tp2[1] - tb.cy) * tk;
+      targetText[i * 3 + 2] = rnd(-0.04, 0.04);
+
+      curX[i] = targetCake[i * 3] + rnd(-1.2, 1.2);
+      curY[i] = targetCake[i * 3 + 1] + rnd(-1.2, 1.2);
+      curZ[i] = rnd(-0.2, 0.2);
+      sz[i] = rnd(2.2, 5.5);
+      hueIdx[i] = Math.floor(clamp(rgbToHue(cp[2], cp[3], cp[4]) / 360 * 12, 0, 11));
+      phase[i] = rnd(0, TAU);
+      band[i] = Math.floor(Math.random() * 32);
+      // flames: top area of the candle region
+      isFlame[i] = (cp[1] < 100 && cp[0] > 130 && cp[0] < 250) ? 1 : 0;
+      if (isFlame[i]) hueIdx[i] = 2;
+    }
+  }
+
+  // ---------- sprites ----------
+  function radialSprite(size, stops) {
+    var c = document.createElement('canvas');
+    c.width = c.height = size;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    for (var i = 0; i < stops.length; i++) grd.addColorStop(stops[i][0], stops[i][1]);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  function buildSprites() {
+    sprites = [];
+    for (var i = 0; i < 12; i++) {
+      var hue = i * 30;
+      sprites.push(radialSprite(64, [
+        [0, 'rgba(255,255,255,1)'],
+        [0.18, 'hsla(' + hue + ',100%,78%,0.95)'],
+        [0.45, 'hsla(' + hue + ',100%,62%,0.32)'],
+        [1, 'hsla(' + hue + ',100%,55%,0)']
+      ]));
+    }
+    var bgc = document.createElement('canvas');
+    bgc.width = 8; bgc.height = 256;
+    var bg2 = bgc.getContext('2d');
+    var lg = bg2.createLinearGradient(0, 0, 0, 256);
+    lg.addColorStop(0, '#07030f');
+    lg.addColorStop(0.55, '#12061c');
+    lg.addColorStop(1, '#1c0824');
+    bg2.fillStyle = lg;
+    bg2.fillRect(0, 0, 8, 256);
+    gradBg = bgc;
+    gradVig = radialSprite(128, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.28)'], [1, 'rgba(0,0,0,0.72)']]);
+    gradFlash = radialSprite(128, [[0, 'rgba(255,235,250,1)'], [0.4, 'rgba(255,130,200,0.35)'], [1, 'rgba(255,80,170,0)']]);
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    stage.width = Math.round(W * DPR); stage.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    glow.width = Math.round(W * GS); glow.height = Math.round(H * GS);
+    blur.width = Math.max(2, Math.round(W * 0.22)); blur.height = Math.max(2, Math.round(H * 0.22));
+    CX = W / 2; CY = H * 0.46;
+    BASE = Math.min(W, H) * 0.42;
+    buildParticles();
+  }
+
+  // ---------- interaction ----------
+  function sparkBurst(x, y, n, power) {
+    for (var i = 0; i < n; i++) {
+      var a = rnd(0, TAU), sp = rnd(60, 420) * (power || 1);
+      sparks.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.5, 1.3), max: 1.3, size: rnd(1.5, 4), hue: Math.floor(rnd(0, 12)) });
+    }
+    if (sparks.length > 600) sparks.splice(0, sparks.length - 600);
+  }
+
+  stage.addEventListener('pointerdown', function (e) {
+    initAudio();
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    sparkBurst(e.clientX, e.clientY, 26, 1);
+    flashAmt = Math.max(flashAmt, 0.35);
+    // push nearby particles
+    var mx = (e.clientX - CX) / (BASE * 1.6);
+    var my = (e.clientY - CY) / (BASE * 1.6);
+    for (var i = 0; i < N; i++) {
+      var dx = curX[i] - mx, dy = curY[i] - my;
+      var d2 = dx * dx + dy * dy;
+      if (d2 < 0.05) {
+        var f = (1 - d2 / 0.05) * 6;
+        vx[i] += dx * f; vy[i] += dy * f;
+      }
+    }
+    pulse = Math.min(1, pulse + 0.5);
+  });
+  stage.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    var dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    yawV += dx * 0.00035;
+    pitch = clamp(pitch + dy * 0.00022, -0.6, 0.6);
+  });
+  stage.addEventListener('pointerup', function () { dragging = false; });
+  stage.addEventListener('pointercancel', function () { dragging = false; });
+
+  var blown = false;
+  function blow() {
+    if (blown) { blown = false; mode = 'cake'; morph = 0; document.getElementById('blow').textContent = '🕯 吹蜡烛'; document.getElementById('hint').textContent = '点屏幕炸开 · 吹蜡烛 → 生日快乐'; return; }
+    blown = true;
+    mode = 'text'; morph = 0;
+    document.getElementById('blow').textContent = '🎂 变回蛋糕';
+    document.getElementById('hint').textContent = '生日快乐 ❤️ 点屏幕继续玩';
+    flashAmt = 1; pulse = 1.2;
+    sparkBurst(CX, CY - BASE * 0.25, 90, 1.6);
+    if (AC) {
+      var t = AC.currentTime;
+      [C5, E5, G5, C5 * 2].forEach(function (f, i) { bell(f, t + i * 0.12, 1.4, 0.14); });
+    }
+    if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+  }
+  document.getElementById('blow').addEventListener('click', function (e) { e.stopPropagation(); initAudio(); blow(); });
+
+  // ---------- render ----------
+  var last = 0;
+  function loop(t) {
+    var dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016;
+    last = t;
+
+    // audio level
+    if (analyser) {
+      analyser.getByteFrequencyData(freq);
+      var sum = 0;
+      for (var fi = 1; fi < 10; fi++) sum += freq[fi];
+      var lv = sum / 9 / 255;
+      level += (lv - level) * 0.25;
+      if (level > 0.1 && t - lastBeat > 300) {
+        lastBeat = t;
+        pulse = Math.min(1.2, pulse + 0.35 + level * 0.5);
+        flashAmt = Math.max(flashAmt, level * 0.6);
+      }
+    }
+    pulse *= Math.exp(-3.4 * dt);
+    flashAmt *= Math.exp(-4 * dt);
+
+    // morph
+    morph = Math.min(1, morph + dt / 0.9);
+    var ease = morph < 0.5 ? 2 * morph * morph : 1 - Math.pow(-2 * morph + 2, 2) / 2;
+    var fromT = mode === 'text' ? targetCake : targetText;
+    var toT = mode === 'text' ? targetText : targetCake;
+
+    yaw += yawV + dt * (0.10 + level * 0.4) * (mode === 'text' ? 0.3 : 1);
+    yawV *= Math.exp(-3 * dt);
+    var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    var cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    var focal = 620;
+
+    // physics + project into the glow buffer
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.globalCompositeOperation = 'destination-out';
+    gctx.fillStyle = 'rgba(0,0,0,0.42)';
+    gctx.fillRect(0, 0, glow.width, glow.height);
+    gctx.globalCompositeOperation = 'lighter';
+    gctx.setTransform(GS, 0, 0, GS, 0, 0);
+
+    var pulseR = 1 + level * 0.25 + pulse * 0.22;
+    for (var i = 0; i < N; i++) {
+      var o = i * 3;
+      var ax = fromT[o] + (toT[o] - fromT[o]) * ease;
+      var ay = fromT[o + 1] + (toT[o + 1] - fromT[o + 1]) * ease;
+      var az = fromT[o + 2] + (toT[o + 2] - fromT[o + 2]) * ease;
+
+      vx[i] += (ax - curX[i]) * 46 * dt;
+      vy[i] += (ay - curY[i]) * 46 * dt;
+      vz[i] += (az - curZ[i]) * 46 * dt;
+      var damp = Math.exp(-3.6 * dt);
+      vx[i] *= damp; vy[i] *= damp; vz[i] *= damp;
+      curX[i] += vx[i] * dt; curY[i] += vy[i] * dt; curZ[i] += vz[i] * dt;
+
+      var bx = curX[i] * BASE * pulseR;
+      var by = curY[i] * BASE * pulseR;
+      var bz = curZ[i] * BASE;
+      var x1 = bx * cosY - bz * sinY;
+      var z1 = bx * sinY + bz * cosY;
+      var y1 = by * cosP - z1 * sinP;
+      var z2 = by * sinP + z1 * cosP;
+      var sc = focal / (focal + z2);
+      var sx = CX + x1 * sc;
+      var sy = CY + y1 * sc;
+
+      var depth = clamp((sc - 0.55) / 0.9, 0, 1);
+      var bandV = analyser ? freq[Math.min(freq.length - 1, 4 + band[i] * 3)] / 255 : 0.2;
+      var tw = 0.6 + 0.4 * Math.sin(t * 0.002 + phase[i]);
+      var alpha = (0.18 + 0.55 * depth) * (0.45 + 0.8 * bandV) * (0.75 + 0.25 * tw);
+      if (mode === 'cake' && isFlame[i] && !blown) alpha *= 1.6;
+      if (mode === 'text') alpha *= 0.62;
+      if (alpha <= 0.012) continue;
+      var size = sz[i] * sc * (0.7 + bandV * 1.8 + pulse * 0.6) * (mode === 'text' ? 0.8 : 1);
+      gctx.globalAlpha = clamp(alpha, 0, 1);
+      gctx.drawImage(sprites[hueIdx[i]], sx - size * 0.5, sy - size * 0.5, size, size);
+    }
+
+    // spark particles
+    for (var s = sparks.length - 1; s >= 0; s--) {
+      var p = sparks[s];
+      p.life -= dt;
+      if (p.life <= 0) { sparks.splice(s, 1); continue; }
+      p.vy += 90 * dt;
+      p.vx *= (1 - 1.2 * dt);
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      var k = p.life / p.max;
+      var r = p.size * (0.6 + k) * 2.2;
+      gctx.globalAlpha = clamp(k, 0, 1) * 0.8;
+      gctx.drawImage(sprites[p.hue], p.x - r, p.y - r, r * 2, r * 2);
+    }
+
+    // background
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(gradBg, 0, 0, W, H);
+
+    // bloom + sharp
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    bctx.clearRect(0, 0, blur.width, blur.height);
+    bctx.filter = 'blur(2px)';
+    bctx.drawImage(glow, 0, 0, blur.width, blur.height);
+    bctx.filter = 'none';
+    ctx.globalAlpha = 0.55 + level * 0.25;
+    ctx.drawImage(blur, 0, 0, W, H);
+    ctx.globalAlpha = 0.95;
+    ctx.drawImage(glow, 0, 0, W, H);
+    ctx.restore();
+
+    // flash
+    if (flashAmt > 0.02) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var fr = Math.max(W, H) * 0.9;
+      ctx.globalAlpha = 0.25 * flashAmt;
+      ctx.drawImage(gradFlash, CX - fr, CY - fr, fr * 2, fr * 2);
+      ctx.restore();
+    }
+
+    ctx.drawImage(gradVig, 0, 0, W, H);
+
+    // small caption once text has formed
+    if (mode === 'text' && morph > 0.85) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '400 ' + clamp(W * 0.036, 14, 22) + 'px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = 'rgba(255,220,240,0.55)';
+      ctx.fillText('愿所有美好都如期而至', CX, CY + BASE * 0.34);
+      ctx.restore();
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- boot ----------
+  var qs = new URLSearchParams(location.search);
+  var to = qs.get('to');
+  if (to) document.getElementById('to').innerHTML = '今天是 <b>' + to.replace(/[<>&]/g, '') + '</b> 的生日';
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') { e.preventDefault(); blow(); }
+  });
+
+  window.__bday = {
+    blow: blow,
+    state: function () { return { mode: mode, morph: morph, level: level, n: N }; }
+  };
+
+  buildSprites();
+  resize();
+  window.addEventListener('resize', function () { clearTimeout(window.__rt); window.__rt = setTimeout(resize, 140); });
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
