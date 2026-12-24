@@ -2,9 +2,15 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#05020a">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Merry Christmas">
+<meta name="application-name" content="Merry Christmas">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxNTA3MWEiLz48cGF0aCBkPSJNMzIgN2w0LjYgMTIuNkw0NiAxN2wtNi44IDkgMy42IDMuOC0yMS44IDEyLjYgNC45LTExLjQtOC4xLTQuMiAxMC4yLTJ6IiBmaWxsPSIjZmZkNzZhIi8+PHBhdGggZD0iTTMyIDIybDEwIDE4SDIyeiIgZmlsbD0iI2ZmNmFhNSIvPjxyZWN0IHg9IjI5LjQiIHk9IjQwIiB3aWR0aD0iNS4yIiBoZWlnaHQ9IjExIiByeD0iMiIgZmlsbD0iI2ZmZDdlYSIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iMTUiIHI9IjEuNSIgZmlsbD0iI2ZmZjhmZCIvPjxjaXJjbGUgY3g9IjQ3IiBjeT0iNDMiIHI9IjEuMyIgZmlsbD0iI2ZmZjhmZCIvPjxjaXJjbGUgY3g9IjE2IiBjeT0iNDciIHI9IjEiIGZpbGw9IiNmZmIzZDgiLz48L3N2Zz4=">
 <title>Merry Christmas · 可互动的粒子圣诞树</title>
 <style>
   * { -webkit-tap-highlight-color: transparent; }
@@ -57,6 +63,521 @@
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   }
   .tbtn:active { background: rgba(255,80,170,0.35); transform: scale(0.94); }
+
+  /* ---------- left action rail ---------- */
+  .side-actions {
+    position: fixed; left: max(12px, env(safe-area-inset-left)); top: 50%;
+    transform: translateY(-50%); z-index: 12;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+    pointer-events: none;
+  }
+  .side-actions > button { pointer-events: auto; }
+
+  /* ---------- wish feature ---------- */
+  .wish-entry {
+    display: flex; align-items: center; gap: 7px;
+    min-height: 46px; padding: 0 13px 0 11px;
+    border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,150,205,0.40);
+    background: rgba(46,10,32,0.56);
+    color: rgba(255,222,240,0.92);
+    font: 400 14px/1 "Songti SC", "STSong", "SimSun", serif;
+    letter-spacing: 1px;
+    backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+    box-shadow: 0 0 20px rgba(255,90,170,0.16), inset 0 0 12px rgba(255,140,200,0.08);
+    transition: color .3s, border-color .3s, background .3s, box-shadow .3s, transform .2s;
+  }
+  .wish-entry:hover {
+    color: #fff; border-color: rgba(255,160,215,0.78);
+    background: rgba(70,14,46,0.66);
+    box-shadow: 0 0 26px rgba(255,90,170,0.30), inset 0 0 14px rgba(255,140,200,0.14);
+  }
+  .wish-entry:active { transform: scale(0.95); }
+  .wish-entry .wish-ico { font-size: 17px; line-height: 1; color: rgba(255,190,226,0.95); }
+  .wish-entry .wish-badge {
+    display: none; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box;
+    border-radius: 9px; background: rgba(255,80,160,0.36); color: #fff;
+    font: 600 10px/17px system-ui, sans-serif; letter-spacing: 0; text-align: center;
+  }
+  .wish-entry.has-wishes .wish-badge { display: inline-block; }
+  @media (pointer: coarse) {
+    .wish-entry { min-height: 42px; padding: 0 11px 0 9px; font-size: 13px; }
+    .wish-entry .wish-ico { font-size: 15px; }
+  }
+  @media (max-height: 560px) {
+    .wish-entry { min-height: 38px; font-size: 12px; }
+  }
+
+  .cheer-entry {
+    display: flex; align-items: center; gap: 7px;
+    min-height: 46px; padding: 0 15px 0 12px;
+    border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,216,170,0.64);
+    background: linear-gradient(135deg, rgba(224,66,80,0.95), rgba(226,146,54,0.95));
+    color: #fffaf2;
+    font: 400 14px/1 "Songti SC", "STSong", "SimSun", serif;
+    letter-spacing: 2px;
+    backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+    box-shadow: 0 0 24px rgba(255,150,60,0.30), inset 0 1px 0 rgba(255,255,255,0.32);
+    text-shadow: 0 1px 6px rgba(100,30,10,0.25);
+    transition: filter .25s, transform .2s, box-shadow .3s;
+  }
+  .cheer-entry:hover { filter: brightness(1.09); box-shadow: 0 0 32px rgba(255,170,70,0.42), inset 0 1px 0 rgba(255,255,255,0.34); }
+  .cheer-entry:active { transform: scale(0.95); }
+  .cheer-entry .cheer-ico { font-size: 18px; line-height: 1; color: #ffe9b8; text-shadow: 0 0 12px rgba(255,220,150,0.9); }
+  .cheer-entry.accepted .cheer-ico { animation: cheerIcoPulse 1.7s ease-in-out infinite; }
+  .cheer-entry.accepted { border-color: rgba(255,238,200,0.9); }
+  @keyframes cheerIcoPulse {
+    0%, 100% { transform: scale(1); }
+    14% { transform: scale(1.28); }
+    28% { transform: scale(1); }
+    42% { transform: scale(1.18); }
+    56% { transform: scale(1); }
+  }
+  @media (pointer: coarse) {
+    .cheer-entry { min-height: 42px; padding: 0 12px 0 10px; font-size: 13px; letter-spacing: 1.5px; }
+    .cheer-entry .cheer-ico { font-size: 15px; }
+    .side-actions { gap: 7px; }
+  }
+  @media (max-height: 560px) {
+    .cheer-entry { min-height: 38px; font-size: 12px; }
+    .side-actions { gap: 6px; }
+  }
+
+  .wish-modal {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: center;
+    padding: 18px;
+  }
+  .wish-modal[hidden] { display: none; }
+  .wish-backdrop {
+    position: absolute; inset: 0;
+    background: rgba(4,1,8,0.64);
+    -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+    opacity: 0; transition: opacity .24s ease;
+  }
+  .wish-card {
+    position: relative; z-index: 1;
+    width: min(430px, 100%); max-height: min(88dvh, 700px);
+    display: flex; flex-direction: column;
+    padding: 22px 22px 18px; box-sizing: border-box;
+    border-radius: 22px;
+    border: 1px solid rgba(255,150,205,0.28);
+    background:
+      radial-gradient(120% 90% at 15% 0%, rgba(255,80,160,0.14), transparent 55%),
+      linear-gradient(160deg, rgba(30,8,25,0.97), rgba(10,3,14,0.98));
+    box-shadow: 0 24px 80px rgba(0,0,0,0.62), 0 0 50px rgba(255,60,150,0.12), inset 0 1px 0 rgba(255,220,240,0.10);
+    color: #ffe6f3;
+    transform: translateY(10px) scale(0.985); opacity: 0;
+    transition: transform .26s cubic-bezier(.2,.8,.25,1), opacity .22s ease;
+  }
+  .wish-modal.open .wish-backdrop { opacity: 1; }
+  .wish-modal.open .wish-card { transform: none; opacity: 1; }
+  .wish-close {
+    position: absolute; top: 12px; right: 12px; z-index: 2;
+    width: 34px; height: 34px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 1px solid rgba(255,160,210,0.22);
+    background: rgba(255,255,255,0.04); color: rgba(255,214,238,0.72);
+    font: 300 22px/1 system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    transition: color .2s, border-color .2s, background .2s;
+  }
+  .wish-close:hover { color: #fff; border-color: rgba(255,160,210,0.6); background: rgba(255,80,160,0.18); }
+  .wish-kicker {
+    font: 600 9px/1.4 system-ui, sans-serif; letter-spacing: 2.6px;
+    color: rgba(255,160,210,0.52); text-transform: uppercase;
+  }
+  .wish-kicker .wish-live {
+    display: inline-block; margin-left: 7px; letter-spacing: 1px; text-transform: none;
+    font: 500 9px/1.4 "Microsoft YaHei", "PingFang SC", sans-serif;
+    color: #8ef0c0; text-shadow: 0 0 10px rgba(120,255,190,0.35);
+  }
+  .wish-kicker .wish-live[hidden] { display: none; }
+  .wish-head h2 {
+    margin: 5px 0 0; padding-right: 34px;
+    font: 400 clamp(22px, 4.6vw, 28px)/1.3 "Songti SC", "STSong", "SimSun", serif;
+    letter-spacing: 1px; color: #fff4fb;
+  }
+  .wish-tabs {
+    display: flex; gap: 5px; margin: 16px 0 14px; padding: 4px;
+    border-radius: 13px; border: 1px solid rgba(255,160,210,0.10);
+    background: rgba(255,255,255,0.04);
+  }
+  .wish-tab {
+    flex: 1; padding: 9px 10px; border: 0; border-radius: 9px; cursor: pointer;
+    background: transparent; color: rgba(255,205,232,0.58);
+    font: 400 13px/1 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    letter-spacing: .4px; transition: color .2s, background .2s, box-shadow .2s;
+  }
+  .wish-tab:hover { color: rgba(255,230,245,0.88); }
+  .wish-tab.active {
+    color: #fff; background: rgba(255,70,150,0.20);
+    box-shadow: inset 0 0 0 1px rgba(255,140,200,0.30);
+  }
+  .wish-tab-num {
+    display: inline-block; min-width: 15px; margin-left: 4px; padding: 0 4px; box-sizing: border-box;
+    border-radius: 8px; background: rgba(255,80,160,0.24);
+    font: 500 10px/16px system-ui, sans-serif; color: rgba(255,230,245,0.88);
+  }
+  .wish-pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .wish-pane[hidden] { display: none; }
+  .wish-pane::-webkit-scrollbar { width: 6px; }
+  .wish-pane::-webkit-scrollbar-thumb { background: rgba(255,150,205,0.22); border-radius: 3px; }
+  .wish-field-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
+  .wish-label {
+    display: block; margin: 12px 0 7px;
+    font: 400 12px/1 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    letter-spacing: .8px; color: rgba(255,200,230,0.62);
+  }
+  .wish-field-head .wish-label { margin: 12px 0 7px; }
+  .wish-anon {
+    position: relative;
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+    margin: 12px 0 7px; font: 400 12px/1 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: rgba(255,210,236,0.78); user-select: none;
+  }
+  .wish-anon input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .wish-switch {
+    position: relative; width: 32px; height: 18px; flex: none;
+    border-radius: 9px; background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,160,210,0.22);
+    transition: background .2s, border-color .2s, box-shadow .2s;
+  }
+  .wish-switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: rgba(255,225,242,0.75);
+    transition: transform .2s ease, background .2s;
+  }
+  .wish-anon input:checked + .wish-switch {
+    background: linear-gradient(135deg, rgba(255,70,150,0.85), rgba(180,60,220,0.8));
+    border-color: rgba(255,170,220,0.65);
+    box-shadow: 0 0 14px rgba(255,80,170,0.32);
+  }
+  .wish-anon input:checked + .wish-switch::after { transform: translateX(14px); background: #fff; }
+  .wish-anon input:focus-visible + .wish-switch { outline: 2px solid rgba(255,180,220,0.8); outline-offset: 2px; }
+  .wish-input, .wish-textarea {
+    display: block; width: 100%; box-sizing: border-box;
+    border: 1px solid rgba(255,160,210,0.20); border-radius: 12px;
+    background: rgba(6,2,10,0.55); color: #ffe8f5;
+    font: 400 16px/1.5 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    padding: 11px 12px; outline: none;
+    -webkit-user-select: text; user-select: text;
+    transition: border-color .2s, box-shadow .2s, background .2s, opacity .2s;
+  }
+  .wish-input::placeholder, .wish-textarea::placeholder { color: rgba(255,200,230,0.30); }
+  .wish-input:focus, .wish-textarea:focus {
+    border-color: rgba(255,140,200,0.75);
+    background: rgba(10,3,16,0.72);
+    box-shadow: 0 0 0 3px rgba(255,80,160,0.12), 0 0 18px rgba(255,80,170,0.10);
+  }
+  .wish-input:disabled { opacity: .42; }
+  .wish-textwrap { position: relative; }
+  .wish-textarea { height: 110px; resize: none; padding-bottom: 28px; }
+  .wish-counter {
+    position: absolute; right: 12px; bottom: 9px; pointer-events: none;
+    font: 400 10px/1 system-ui, sans-serif; color: rgba(255,200,230,0.36);
+  }
+  .wish-error {
+    min-height: 18px; margin: 7px 0 3px;
+    font: 400 12px/1.5 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: #ff9bc6; opacity: 0; transition: opacity .2s;
+  }
+  .wish-error.show { opacity: 1; }
+  .wish-submit {
+    width: 100%; height: 46px; border-radius: 14px; cursor: pointer;
+    border: 1px solid rgba(255,160,215,0.5); color: #fff;
+    background: linear-gradient(135deg, rgba(255,70,150,0.82), rgba(180,60,220,0.78));
+    box-shadow: 0 8px 26px rgba(255,50,140,0.26), inset 0 1px 0 rgba(255,255,255,0.22);
+    font: 400 15px/1 "Songti SC", "STSong", "SimSun", serif; letter-spacing: 2px;
+    transition: transform .2s, filter .2s, box-shadow .2s;
+  }
+  .wish-submit:hover { filter: brightness(1.08); box-shadow: 0 10px 30px rgba(255,50,140,0.34), inset 0 1px 0 rgba(255,255,255,0.24); }
+  .wish-submit:active { transform: scale(0.985); }
+  .wish-note {
+    margin: 10px 0 0; text-align: center;
+    font: 400 11px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: rgba(255,195,225,0.36);
+  }
+  .wish-wall { display: flex; flex-direction: column; gap: 9px; padding: 0 2px 2px 0; }
+  .wish-item {
+    padding: 12px 13px; border-radius: 13px;
+    border: 1px solid rgba(255,160,210,0.12);
+    background: rgba(255,255,255,0.035);
+    transition: border-color .2s, background .2s, box-shadow .2s;
+  }
+  .wish-item:focus { outline: none; }
+  .wish-item.flash { border-color: rgba(255,150,205,0.6); background: rgba(255,80,160,0.10); box-shadow: 0 0 18px rgba(255,80,170,0.14); }
+  .wish-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .wish-item-name {
+    min-width: 0; overflow-wrap: anywhere;
+    font: 400 13px/1.4 "Songti SC", "STSong", "SimSun", serif;
+    color: #ffd9ee; letter-spacing: .5px;
+  }
+  .wish-item-name.anon {
+    color: rgba(255,205,232,0.54);
+    font: 400 12px/1.4 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    letter-spacing: 1.5px;
+  }
+  .wish-item-time { flex: none; font: 400 10px/1.4 system-ui, sans-serif; color: rgba(255,200,230,0.32); }
+  .wish-item-text {
+    margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 400 14px/1.75 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: rgba(255,238,248,0.88);
+  }
+  .wish-empty {
+    padding: 30px 14px 26px; text-align: center;
+    font: 400 13px/1.9 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: rgba(255,205,232,0.5);
+  }
+  .wish-empty .wish-empty-star { display: block; margin-bottom: 8px; font-size: 26px; color: rgba(255,190,226,0.6); }
+  .wish-empty-btn {
+    margin-top: 12px; padding: 9px 18px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,160,210,0.35); background: rgba(255,70,150,0.14);
+    color: rgba(255,230,245,0.9); font: 400 13px/1 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    transition: background .2s, border-color .2s;
+  }
+  .wish-empty-btn:hover { background: rgba(255,70,150,0.24); border-color: rgba(255,160,210,0.6); }
+  .wish-wall-foot {
+    margin: 3px 0 0; text-align: center;
+    font: 400 10px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: rgba(255,195,225,0.30);
+  }
+  .wish-toast {
+    position: fixed; left: 50%; bottom: max(26px, calc(env(safe-area-inset-bottom) + 16px));
+    z-index: 120; max-width: calc(100vw - 40px);
+    padding: 10px 18px; border-radius: 999px;
+    border: 1px solid rgba(255,160,210,0.35);
+    background: rgba(20,5,16,0.93); color: #ffe6f4;
+    font: 400 13px/1.4 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5), 0 0 24px rgba(255,70,150,0.18);
+    opacity: 0; pointer-events: none; transform: translate(-50%, 12px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: opacity .25s ease, transform .25s ease;
+  }
+  .wish-toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .wish-entry:focus-visible, .wish-close:focus-visible, .wish-tab:focus-visible,
+  .wish-submit:focus-visible, .wish-empty-btn:focus-visible {
+    outline: 2px solid rgba(255,180,220,0.85); outline-offset: 2px;
+  }
+  @media (max-width: 560px) {
+    .wish-modal { align-items: flex-end; padding: 0; }
+    .wish-card {
+      width: 100%; max-height: 88dvh;
+      padding: 20px 18px calc(16px + env(safe-area-inset-bottom));
+      border-radius: 22px 22px 0 0;
+      transform: translateY(26px) scale(1);
+    }
+    .wish-head h2 { font-size: 22px; }
+    .wish-textarea { height: 100px; }
+  }
+
+  /* ---------- christmas cheer ---------- */
+  .cheer-modal {
+    position: fixed; inset: 0; z-index: 105;
+    display: flex; align-items: center; justify-content: center;
+    padding: 18px;
+  }
+  .cheer-modal[hidden] { display: none; }
+  .cheer-backdrop {
+    position: absolute; inset: 0;
+    background: radial-gradient(80% 80% at 50% 40%, rgba(22,64,45,0.55), rgba(5,10,8,0.85));
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    opacity: 0; transition: opacity .26s ease;
+  }
+  .cheer-modal.open .cheer-backdrop { opacity: 1; }
+  .cheer-card {
+    position: relative; z-index: 1;
+    width: min(440px, 100%); max-height: min(92dvh, 760px);
+    overflow-y: auto; overflow-x: hidden;
+    padding: 28px 26px 22px; box-sizing: border-box;
+    border-radius: 24px;
+    border: 1px solid rgba(255,255,255,0.78);
+    background:
+      radial-gradient(110% 65% at 100% 0%, rgba(255,196,176,0.70), transparent 58%),
+      radial-gradient(90% 60% at 0% 100%, rgba(190,228,196,0.55), transparent 62%),
+      repeating-linear-gradient(0deg, rgba(80,110,80,0.028) 0 1px, transparent 1px 26px),
+      linear-gradient(160deg, #fffaf4 0%, #fff4e9 52%, #f4f1df 100%);
+    color: #3f3b2f;
+    box-shadow: 0 30px 90px rgba(0,0,0,0.65), 0 0 60px rgba(255,170,60,0.18), inset 0 1px 0 rgba(255,255,255,0.9);
+    transform: translateY(16px) rotate(-1deg) scale(0.96); opacity: 0;
+    transition: transform .34s cubic-bezier(.2,.9,.25,1.05), opacity .24s ease;
+  }
+  .cheer-card::before {
+    content: ''; position: absolute; inset: 9px; z-index: 0;
+    border-radius: 17px; border: 1px solid rgba(190,150,80,0.30);
+    pointer-events: none;
+  }
+  .cheer-modal.open .cheer-card { transform: rotate(-0.35deg); opacity: 1; }
+  .cheer-view { position: relative; z-index: 1; }
+  .cheer-view[hidden] { display: none; }
+  .cheer-close {
+    position: absolute; top: 12px; right: 12px; z-index: 3;
+    width: 34px; height: 34px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 1px solid rgba(110,110,70,0.25);
+    background: rgba(255,255,255,0.60); color: rgba(70,80,60,0.75);
+    font: 300 22px/1 system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    transition: color .2s, background .2s, border-color .2s, transform .2s;
+  }
+  .cheer-close:hover { color: #a12a2f; background: #fff; border-color: rgba(190,130,60,0.55); }
+  .cheer-close:active { transform: scale(0.94); }
+  .cheer-kicker {
+    font: 600 9px/1.4 system-ui, sans-serif; letter-spacing: 2.8px;
+    color: rgba(150,110,40,0.72); text-transform: uppercase;
+  }
+  .cheer-ask { text-align: center; }
+  .cheer-title {
+    margin: 8px 0 0;
+    font: 400 clamp(30px, 6.4vw, 40px)/1.3 "Kaiti SC", "KaiTi", "STKaiti", "Songti SC", "STSong", serif;
+    letter-spacing: 1px; color: #1e4b36;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.7);
+  }
+  .cheer-title em { font-style: normal; color: #c72e3a; }
+  .cheer-sub {
+    margin: 9px 0 0;
+    font: 400 13px/1.8 "Songti SC", "STSong", "SimSun", serif;
+    color: rgba(70,60,40,0.66); letter-spacing: .5px;
+  }
+  .cheer-stage {
+    position: relative; height: 168px; margin: 10px -8px 0;
+    border-radius: 18px;
+    background: radial-gradient(58% 90% at 50% 50%, rgba(255,170,90,0.16), transparent 72%);
+  }
+  .cheer-yes {
+    position: absolute; left: 50%; top: 50%; z-index: 2;
+    transform: translate(-50%, -50%) scale(var(--cheer-yes-scale, 1));
+    transform-origin: center; white-space: nowrap;
+    padding: 14px 30px; border: 0; border-radius: 999px; cursor: pointer;
+    background: linear-gradient(135deg, #e0454a 0%, #bf1f2e 65%, #8f1622 100%);
+    color: #fff;
+    font: 400 19px/1 "Songti SC", "STSong", "SimSun", serif; letter-spacing: 3px;
+    box-shadow: 0 12px 28px rgba(180,40,40,0.32), inset 0 1px 0 rgba(255,255,255,0.35);
+    transition: transform .4s cubic-bezier(.2,.85,.25,1.1), box-shadow .3s, filter .2s;
+  }
+  .cheer-yes:hover { filter: brightness(1.07); box-shadow: 0 14px 34px rgba(200,50,50,0.42), inset 0 1px 0 rgba(255,255,255,0.38); }
+  .cheer-yes:active { filter: brightness(0.96); }
+  .cheer-yes .cheer-yes-ico { display: inline-block; margin-right: 6px; font-size: 1.05em; }
+  .cheer-no {
+    position: absolute; left: 72%; top: 66%; z-index: 1;
+    transform: translate(-50%, -50%) scale(var(--cheer-no-scale, 1));
+    transform-origin: center; white-space: nowrap;
+    padding: 10px 17px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(90,110,70,0.22);
+    background: rgba(255,255,255,0.56);
+    color: rgba(70,90,60,0.72);
+    font: 400 14px/1 "Songti SC", "STSong", "SimSun", serif; letter-spacing: 1px;
+    transition: left .38s cubic-bezier(.2,.9,.2,1.1), top .38s cubic-bezier(.2,.9,.2,1.1), transform .38s ease, color .2s, background .2s, border-color .2s;
+  }
+  .cheer-no:hover { color: #1e4b36; background: rgba(255,255,255,0.86); border-color: rgba(90,140,100,0.45); }
+  .cheer-reply {
+    min-height: 24px; margin: 2px 0 0;
+    font: 400 13px/1.7 "Songti SC", "STSong", "SimSun", serif;
+    color: rgba(63,80,50,0.76); letter-spacing: .4px;
+    transition: opacity .2s;
+  }
+  .cheer-yes:focus-visible, .cheer-no:focus-visible, .cheer-close:focus-visible, .cheer-accept:focus-visible, .cheer-share:focus-visible {
+    outline: 2px solid rgba(30,100,65,0.75); outline-offset: 3px;
+  }
+  .cheer-result { text-align: center; }
+  .cheer-result-title {
+    margin: 7px 0 14px;
+    font: 400 clamp(26px, 5vw, 34px)/1.35 "Kaiti SC", "KaiTi", "STKaiti", "Songti SC", "STSong", serif;
+    color: #1e4b36; letter-spacing: 1px;
+  }
+  .cheer-cert {
+    padding: 17px 18px; border-radius: 16px;
+    border: 1px solid rgba(160,135,70,0.30);
+    background: linear-gradient(160deg, rgba(255,255,255,0.72), rgba(244,248,238,0.48));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.7), 0 8px 20px rgba(60,90,60,0.08);
+  }
+  .cheer-cert-body { display: flex; align-items: center; gap: 14px; text-align: left; }
+  .cheer-cert-rows { flex: 1; min-width: 0; }
+  .cheer-cert-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    padding: 6px 0; border-bottom: 1px dashed rgba(100,130,90,0.22);
+    font: 400 12px/1.5 "Songti SC", "STSong", "SimSun", serif;
+    color: rgba(60,80,55,0.62); letter-spacing: .6px; white-space: nowrap;
+  }
+  .cheer-cert-row:last-child { border-bottom: 0; }
+  .cheer-cert-row strong {
+    font-weight: 500; color: #264a35; letter-spacing: 1px; text-align: right;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%;
+  }
+  .cheer-stamp {
+    flex: none; width: 78px; height: 78px; border-radius: 50%;
+    border: 2px solid rgba(190,55,55,0.68);
+    box-shadow: inset 0 0 0 3px rgba(255,255,255,0.66), inset 0 0 0 4px rgba(190,55,55,0.25);
+    color: #b0242b;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    transform: rotate(-9deg);
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.8), transparent 55%);
+    font-family: "Songti SC", "STSong", "SimSun", serif;
+    animation: cheerStampIn .55s cubic-bezier(.15,1.4,.4,1) both;
+  }
+  .cheer-stamp b { font: 400 22px/1 "Songti SC", "STSong", "SimSun", serif; }
+  .cheer-stamp small { margin-top: 3px; font: 400 10px/1 "Songti SC", "STSong", "SimSun", serif; letter-spacing: 2px; }
+  @keyframes cheerStampIn {
+    from { transform: rotate(-20deg) scale(1.8); opacity: 0; }
+    to { transform: rotate(-9deg) scale(1); opacity: 1; }
+  }
+  .cheer-result-msg {
+    margin: 15px 0 16px;
+    font: 400 14px/1.95 "Songti SC", "STSong", "SimSun", serif;
+    color: rgba(50,70,45,0.82); letter-spacing: .5px;
+  }
+  .cheer-accept {
+    width: 100%; min-height: 48px; border-radius: 15px; cursor: pointer;
+    border: 1px solid rgba(255,230,170,0.72); color: #fff;
+    background: linear-gradient(135deg, rgba(38,126,86,0.96), rgba(16,82,56,0.96));
+    box-shadow: 0 10px 28px rgba(20,80,55,0.26), inset 0 1px 0 rgba(255,255,255,0.32);
+    font: 400 15px/1.4 "Songti SC", "STSong", "SimSun", serif; letter-spacing: 2px;
+    transition: filter .2s, transform .2s, box-shadow .2s;
+  }
+  .cheer-accept:hover { filter: brightness(1.07); box-shadow: 0 12px 32px rgba(20,80,55,0.34), inset 0 1px 0 rgba(255,255,255,0.34); }
+  .cheer-accept:active { transform: scale(0.985); }
+  .cheer-accept span { display: inline-block; margin-left: 4px; }
+  .cheer-share {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    margin: 13px auto 0; padding: 7px 12px; border: 0; background: transparent; cursor: pointer;
+    border-bottom: 1px dashed rgba(30,90,65,0.34);
+    color: rgba(30,90,65,0.78);
+    font: 400 12px/1.5 "Songti SC", "STSong", "SimSun", serif; letter-spacing: .5px;
+    transition: color .2s, border-color .2s;
+  }
+  .cheer-share:hover { color: #c72e3a; border-color: rgba(199,46,58,0.55); }
+
+  .cheer-confetti { position: fixed; inset: 0; z-index: 110; overflow: hidden; pointer-events: none; }
+  .cheer-bit {
+    position: absolute; top: -8vh; display: block; line-height: 1;
+    font-family: Georgia, "Times New Roman", serif;
+    will-change: transform, opacity;
+    animation: cheerBitFall var(--dur, 6s) cubic-bezier(.2,.6,.4,1) forwards;
+    text-shadow: 0 0 12px rgba(255,200,120,0.45);
+  }
+  @keyframes cheerBitFall {
+    0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(0.8); opacity: 0; }
+    10% { opacity: var(--op, 0.9); }
+    85% { opacity: var(--op, 0.9); }
+    100% { transform: translate3d(var(--dx, 0px), 122vh, 0) rotate(var(--rot, 120deg)) scale(1.05); opacity: 0; }
+  }
+
+  @media (max-width: 560px) {
+    .cheer-modal { padding: 12px; }
+    .cheer-card { padding: 24px 18px 18px; border-radius: 22px; max-height: 94dvh; }
+    .cheer-title { font-size: clamp(28px, 8.4vw, 36px); }
+    .cheer-stage { height: 156px; margin-left: -4px; margin-right: -4px; }
+    .cheer-cert { padding: 14px 12px; }
+    .cheer-cert-body { gap: 8px; }
+    .cheer-stamp { width: 64px; height: 64px; }
+    .cheer-stamp b { font-size: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cheer-entry .cheer-ico, .cheer-stamp { animation: none; }
+    .cheer-confetti { display: none; }
+    .cheer-card, .cheer-backdrop, .cheer-yes, .cheer-no, .cheer-close, .cheer-accept, .cheer-share { transition: none; }
+    .cheer-modal.open .cheer-card { opacity: 1; }
+  }
 </style>
 </head>
 <body>
@@ -69,6 +590,96 @@
   <button class="tbtn" id="btnSound" aria-label="音效">♪</button>
   <button class="tbtn" id="btnCode" aria-label="代码">&lt;/&gt;</button>
 </div>
+
+<div class="side-actions" id="sideActions">
+  <button class="cheer-entry" id="btnCheer" type="button" aria-haspopup="dialog" aria-controls="cheerModal" title="收下圣诞祝福 (X)">
+    <span class="cheer-ico" id="cheerBtnIco" aria-hidden="true">✦</span>
+    <span class="cheer-txt" id="cheerBtnTxt">收祝福</span>
+  </button>
+  <button class="wish-entry" id="btnWish" type="button" aria-haspopup="dialog" aria-controls="wishModal" title="写心愿 (W)">
+    <span class="wish-ico" aria-hidden="true">✎</span>
+    <span class="wish-txt">写心愿</span>
+    <span class="wish-badge" id="wishBadge" aria-hidden="true">0</span>
+  </button>
+</div>
+
+<div class="wish-modal" id="wishModal" hidden>
+  <div class="wish-backdrop" data-wish-close></div>
+  <section class="wish-card" role="dialog" aria-modal="true" aria-labelledby="wishTitle">
+    <button class="wish-close" id="wishClose" type="button" aria-label="关闭">×</button>
+    <div class="wish-head">
+      <div class="wish-kicker">Make a wish <span class="wish-live" id="wishLive" hidden>● 所有人可见</span></div>
+      <h2 id="wishTitle">把心愿挂上圣诞树</h2>
+    </div>
+    <div class="wish-tabs" role="tablist" aria-label="心愿">
+      <button class="wish-tab active" id="wishTabWrite" type="button" role="tab" aria-selected="true" aria-controls="wishWritePane">写心愿</button>
+      <button class="wish-tab" id="wishTabWall" type="button" role="tab" aria-selected="false" aria-controls="wishWallPane">心愿墙<span class="wish-tab-num" id="wishTabCount">0</span></button>
+    </div>
+    <div class="wish-pane" id="wishWritePane" role="tabpanel" aria-labelledby="wishTabWrite">
+      <form id="wishForm" novalidate>
+        <div class="wish-field-head">
+          <label class="wish-label" for="wishName">名字</label>
+          <label class="wish-anon" for="wishAnon">
+            <input type="checkbox" id="wishAnon">
+            <span class="wish-switch" aria-hidden="true"></span>
+            <span>匿名发布</span>
+          </label>
+        </div>
+        <input class="wish-input" id="wishName" type="text" maxlength="16" placeholder="怎么称呼你？" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="wish-label" for="wishText">想说的话</label>
+        <div class="wish-textwrap">
+          <textarea class="wish-textarea" id="wishText" maxlength="120" placeholder="写一句祝福、一个心愿，或想对 TA 说的话…"></textarea>
+          <span class="wish-counter" id="wishCounter">0/120</span>
+        </div>
+        <p class="wish-error" id="wishError" role="alert"></p>
+        <button class="wish-submit" id="wishSubmit" type="submit">挂上圣诞树</button>
+        <p class="wish-note" id="wishNote">心愿会挂上这棵圣诞树，并保存在这台设备上；匿名发布不会保存名字。</p>
+      </form>
+    </div>
+    <div class="wish-pane" id="wishWallPane" role="tabpanel" aria-labelledby="wishTabWall" hidden>
+      <div class="wish-wall" id="wishWall"></div>
+      <p class="wish-wall-foot" id="wishWallFoot">心愿只保存在此浏览器 · 轻点树上的星星也能打开</p>
+    </div>
+  </section>
+</div>
+<div class="wish-toast" id="wishToast" role="status" aria-live="polite"></div>
+
+<div class="cheer-modal" id="cheerModal" hidden>
+  <div class="cheer-backdrop" data-cheer-close></div>
+  <section class="cheer-card" id="cheerCard" role="dialog" aria-modal="true" aria-labelledby="cheerTitle">
+    <button class="cheer-close" id="cheerClose" type="button" aria-label="关闭">×</button>
+    <div class="cheer-view cheer-ask" id="cheerAsk">
+      <div class="cheer-kicker">A Little Christmas Gift</div>
+      <h2 class="cheer-title" id="cheerTitle">今年圣诞，<br><em>一起快乐</em>好吗？</h2>
+      <p class="cheer-sub">在圣诞树下，给你留了一份小小的祝福。</p>
+      <div class="cheer-stage" id="cheerStage">
+        <button class="cheer-yes" id="cheerYes" type="button"><span class="cheer-yes-ico" aria-hidden="true">✦</span>好呀</button>
+        <button class="cheer-no" id="cheerNo" type="button">不要</button>
+      </div>
+      <p class="cheer-reply" id="cheerReply" aria-live="polite">“不要”好像有点害羞。</p>
+    </div>
+    <div class="cheer-view cheer-result" id="cheerResult" hidden>
+      <div class="cheer-kicker">Merry Christmas</div>
+      <h2 class="cheer-result-title" id="cheerResultTitle">圣诞快乐 · 已签收</h2>
+      <div class="cheer-cert">
+        <div class="cheer-cert-body">
+          <div class="cheer-cert-rows">
+            <div class="cheer-cert-row"><span>收件人</span><strong>每一个看到这里的你</strong></div>
+            <div class="cheer-cert-row"><span>寄件人</span><strong>这棵圣诞树</strong></div>
+            <div class="cheer-cert-row"><span>有效期</span><strong>整个冬天</strong></div>
+            <div class="cheer-cert-row"><span>生效日</span><strong id="cheerDate"></strong></div>
+          </div>
+          <div class="cheer-stamp" aria-hidden="true"><b>★</b><small>快乐</small></div>
+        </div>
+      </div>
+      <p class="cheer-result-msg">愿你这个冬天，有光、有糖、有惊喜。<br>也别忘了，把快乐分给身边的人。</p>
+      <button class="cheer-accept" id="cheerAccept" type="button">收下这份快乐<span>✦</span></button>
+      <button class="cheer-share" id="cheerShare" type="button">把这份快乐分享给朋友 <span aria-hidden="true">↗</span></button>
+    </div>
+  </section>
+</div>
+<div class="cheer-confetti" id="cheerConfetti" aria-hidden="true"></div>
+
 <script>
 (function () {
   'use strict';
@@ -557,13 +1168,14 @@
 
   var SHAPES = [
     { id: 'tree', zh: '树', en: 'TREE', pal: 0, l1: '愿你牵挂的人 · 这个冬天都好', l2: '愿你心里的事 · 件件都有着落' },
-    { id: 'heart', zh: '心', en: 'HEART', pal: 1, l1: '所有心动 · 都有回音', l2: '所有期待 · 都不落空' },
-    { id: 'ring', zh: '戒', en: 'RING', pal: 2, l1: '余生很长 · 请多指教', l2: '一枚小小的圈 · 圈住往后每年' },
-    { id: 'rose', zh: '玫', en: 'ROSE', pal: 3, l1: '玫瑰到了花期 · 我很想你', l2: '花开有时 · 想你无期' },
-    { id: 'moon', zh: '月', en: 'MOON', pal: 4, l1: '今夜月色真美 · 风也温柔', l2: '想和你一起 · 看很多次月亮' },
-    { id: 'fly', zh: '蝶', en: 'WING', pal: 5, l1: '你若盛开 · 蝴蝶自来', l2: '愿你眼里有光 · 心里有人' }
+    { id: 'heart', zh: '心', en: 'HEART', pal: 1, l1: '愿每一颗真心 · 都被好好珍惜', l2: '愿每一份善意 · 都有温柔回音' },
+    { id: 'ring', zh: '环', en: 'RING', pal: 2, l1: '愿你的生活 · 圆圆满满', l2: '愿所念之人 · 都平平安安' },
+    { id: 'rose', zh: '花', en: 'FLOWER', pal: 3, l1: '愿你的日子 · 如花般盛开', l2: '所行皆坦途 · 所遇皆温柔' },
+    { id: 'moon', zh: '月', en: 'MOON', pal: 4, l1: '愿此刻的月光 · 也照在你身上', l2: '相隔再远 · 我们看的是同一轮月亮' },
+    { id: 'fly', zh: '蝶', en: 'WING', pal: 5, l1: '你若盛开 · 蝴蝶自来', l2: '愿你眼里有光 · 心中有爱' }
   ];
   var shapeName = 'tree', shapeMix = 0, curPal = 0;
+  var cheerAccepted = false;
 
   function shapeIndex(id) {
     for (var i = 0; i < SHAPES.length; i++) if (SHAPES[i].id === id) return i;
@@ -925,7 +1537,11 @@
     var held = now2 - downAt;
 
     if (moved < 10) {
-      if (held > 420) {
+      var hitWish = held <= 420 ? wishAt(e.clientX, e.clientY) : null;
+      if (hitWish) {
+        openWishModal('wall', hitWish.id);
+        lastTapAt = 0;
+      } else if (held > 420) {
         // released a charge: the whole screen goes off
         blastAll(1.35);
         impact(1.15);
@@ -973,6 +1589,16 @@
   }, { passive: false });
 
   window.addEventListener('keydown', function (e) {
+    if (cheerOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeCheerModal(); }
+      return;
+    }
+    if (wishOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeWishModal(); }
+      return;
+    }
+    var keyTag = e.target && e.target.tagName ? e.target.tagName : '';
+    if (keyTag === 'INPUT' || keyTag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
     initAudio();
     if (e.code === 'Space') {
       e.preventDefault();
@@ -995,6 +1621,10 @@
       if (touring) stopTour(); else startTour();
     } else if (e.key === 'c' || e.key === 'C') {
       showCode = !showCode;
+    } else if (e.key === 'w' || e.key === 'W') {
+      openWishModal('write');
+    } else if (e.key === 'x' || e.key === 'X') {
+      openCheerModal();
     } else if (e.key === 'r' || e.key === 'R') {
       yaw = pitch = yawV = pitchV = 0;
       zoom = 1;
@@ -1386,6 +2016,7 @@
     }
 
     drawTopStar(now, chargeAmt);
+    drawWishStars(now);
 
     // flash
     if (flashAmt > 0.01) {
@@ -1547,6 +2178,11 @@
     var ty = coarse ? H * 0.805 : H * 0.845;
     var s2 = coarse ? clamp(W * 0.036, 12, 16) : clamp(W * 0.0128, 11, 16);
     var sh = SHAPES[shapeIndex(shapeName)];
+    var line1 = sh.l1, line2 = sh.l2;
+    if (cheerAccepted && shapeName === 'tree') {
+      line1 = '这棵圣诞树 · 送给每一个看到它的人';
+      line2 = '圣诞快乐 · 不止今天';
+    }
 
     ctx.save();
     ctx.globalAlpha = appear;
@@ -1555,9 +2191,9 @@
 
     var l1y = ty + ts * 0.60;
     var l2y = l1y + s2 * 1.9;
-    var s1 = makeLineSprite(sh.l1, s2, 'rgba(255,214,238,0.78)', 300);
+    var s1 = makeLineSprite(line1, s2, 'rgba(255,214,238,0.78)', 300);
     ctx.drawImage(s1, cx - s1._cssW / 2, l1y - s1._cssH / 2, s1._cssW, s1._cssH);
-    var s3 = makeLineSprite(sh.l2, s2, 'rgba(255,190,226,0.50)', 300);
+    var s3 = makeLineSprite(line2, s2, 'rgba(255,190,226,0.50)', 300);
     ctx.drawImage(s3, cx - s3._cssW / 2, l2y - s3._cssH / 2, s3._cssW, s3._cssH);
     ctx.restore();
   }
@@ -1566,11 +2202,11 @@
     var fs = clamp(W * 0.0100, 9.5, 12);
     var txt;
     if (coarse) txt = W > 620
-      ? '轻点有铃音 · 双击全屏炸开 · 长按蓄能 · 双指缩放'
-      : '轻点铃音 · 双击炸开 · 长按蓄能';
+      ? '轻点有铃音 · 双击全屏炸开 · 长按蓄能 · 双指缩放 · 写心愿 · 收祝福'
+      : '轻点铃音 · 双击炸开 · 长按蓄能 · 写心愿 · 收祝福';
     else txt = W > 860
-      ? '右侧切换形态 · 轻点铃音 · 双击炸开 · 长按蓄能 · ♫ 背景音乐'
-      : '右侧切换形态 · 轻点铃音 · 双击炸开 · 长按蓄能';
+      ? '右侧切换形态 · 轻点铃音 · 双击炸开 · 长按蓄能 · ♫ 背景音乐 · W 写心愿 · X 收祝福'
+      : '右侧切换形态 · 轻点铃音 · 双击炸开 · 长按蓄能 · W 写心愿 · X 收祝福';
     ctx.save();
     ctx.font = '400 ' + fs.toFixed(1) + 'px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
@@ -1580,6 +2216,1078 @@
     ctx.fillText(txt, cx, coarse ? H * 0.955 : H - 16);
     ctx.restore();
   }
+
+
+  // ---------- wish feature ----------
+  var WISH_KEY = 'xmas-wishes-v1';
+  var WISH_MAX_NAME = 16, WISH_MAX_TEXT = 120, WISH_MAX_ITEMS = 500;
+  var WISH_API = '/api/wishes';
+  var WISH_POLL_MS = 12000;
+  // 永久共享留言：在 Supabase 项目里复制 Project URL 和 Publishable key（旧项目叫 anon public key），填到下面。
+  // 不要把 Secret key / service_role key 填在这里，网页里的 key 是公开的，安全由 Row Level Security 负责。
+  var WISH_SUPABASE_URL = '';
+  var WISH_SUPABASE_KEY = '';
+  var TREE_WISH_LIMIT = 12, WISH_LABEL_LIMIT = 6;
+  var wishes = [], wishHits = [], wishGlow = [], wishLabelCache = {};
+  var wishOpen = false, wishTab = 'write', wishReturnFocus = null;
+  var wishCloseTimer = null, wishToastTimer = null;
+  var wishEls = {};
+  var wishSending = false;
+  var wishCloud = { available: false, inFlight: false, migrating: false, lastSync: 0, pollTimer: null };
+
+  function wishPad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function wishId() { return 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function wishTime(ts) {
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    var now = new Date();
+    var base = d.getFullYear() === now.getFullYear()
+      ? (d.getMonth() + 1) + '月' + d.getDate() + '日'
+      : d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    return base + ' ' + wishPad2(d.getHours()) + ':' + wishPad2(d.getMinutes());
+  }
+  function wishNum(v, dflt, lo, hi) {
+    v = Number(v);
+    if (!isFinite(v)) return dflt;
+    if (lo !== undefined && v < lo) v = lo;
+    if (hi !== undefined && v > hi) v = hi;
+    return v;
+  }
+  function normalizeWish(raw) {
+    if (!raw || typeof raw.text !== 'string') return null;
+    var text = raw.text.replace(/\r\n/g, '\n').trim().slice(0, WISH_MAX_TEXT);
+    if (!text) return null;
+    var anon = !!raw.anon;
+    var name = anon ? '' : String(raw.name === undefined || raw.name === null ? '' : raw.name).trim().replace(/\s+/g, ' ').slice(0, WISH_MAX_NAME);
+    var id = raw.id ? String(raw.id) : wishId();
+    var ts = Number(raw.ts);
+    if (!isFinite(ts) || ts <= 0) ts = Date.now();
+    return {
+      id: id, name: name, anon: anon, text: text, ts: ts,
+      ang: wishNum(raw.ang, Math.random() * TAU),
+      rad: wishNum(raw.rad, 1.04 + Math.random() * 0.44, 0.85, 1.7),
+      hy: wishNum(raw.hy, -0.44 + Math.random() * 0.74, -0.7, 0.55),
+      hue: Math.floor(wishNum(raw.hue, Math.floor(Math.random() * 4), 0, 3))
+    };
+  }
+  function newWish(name, text, anon) {
+    return normalizeWish({
+      id: wishId(), name: anon ? '' : name, anon: anon, text: text, ts: Date.now(),
+      ang: Math.random() * TAU, rad: 1.04 + Math.random() * 0.44,
+      hy: -0.44 + Math.random() * 0.74, hue: Math.floor(Math.random() * 4)
+    });
+  }
+  function readLocalWishes() {
+    var raw = null;
+    try { raw = localStorage.getItem(WISH_KEY); } catch (e) {}
+    if (!raw) return [];
+    var arr = null;
+    try { arr = JSON.parse(raw); } catch (e) { return []; }
+    if (!arr || typeof arr.length !== 'number') return [];
+    var out = [];
+    for (var i = 0; i < arr.length && out.length < WISH_MAX_ITEMS; i++) {
+      var w = normalizeWish(arr[i]);
+      if (w) out.push(w);
+    }
+    out.sort(function (a, b) { return b.ts - a.ts; });
+    return out;
+  }
+  function loadWishes() { wishes = readLocalWishes(); }
+  function saveWishes() {
+    try { localStorage.setItem(WISH_KEY, JSON.stringify(wishes)); return true; } catch (e) { return false; }
+  }
+
+  function wishSupabaseOn() {
+    return !!(WISH_SUPABASE_URL && WISH_SUPABASE_KEY);
+  }
+  function wishSupabaseBase() {
+    return String(WISH_SUPABASE_URL).replace(/\/+$/, '') + '/rest/v1/wishes';
+  }
+  function wishSupabaseHeaders(hasBody) {
+    var h = { 'Accept': 'application/json' };
+    if (hasBody) h['Content-Type'] = 'application/json';
+    if (wishSupabaseOn()) {
+      h['apikey'] = WISH_SUPABASE_KEY;
+      // Legacy anon keys are JWTs and need the bearer header; new sb_publishable_* keys must go on apikey only.
+      if (WISH_SUPABASE_KEY.indexOf('eyJ') === 0) h['Authorization'] = 'Bearer ' + WISH_SUPABASE_KEY;
+    }
+    return h;
+  }
+  function updateWishModeUI() {
+    if (wishEls.live) wishEls.live.hidden = !wishCloud.available;
+    if (wishEls.note) wishEls.note.textContent = wishCloud.available
+      ? '心愿会立刻出现在大家的心愿墙上，所有人都能看到；匿名发布不会保存名字。'
+      : '心愿会挂上这棵圣诞树，并保存在这台设备上；匿名发布不会保存名字。';
+    if (wishEls.foot) wishEls.foot.textContent = wishCloud.available
+      ? '心愿墙实时共享 · 所有人可见 · 轻点树上的星星也能打开'
+      : '心愿只保存在此浏览器 · 轻点树上的星星也能打开';
+  }
+  function wishListSignature(list) {
+    var parts = [String(list.length)];
+    for (var i = 0; i < list.length; i++) {
+      parts.push(list[i].id + ':' + list[i].ts + ':' + (list[i].anon ? 'a' : 'n') + ':' + list[i].name.length + ':' + list[i].text.length);
+    }
+    return parts.join('|');
+  }
+  function applyRemoteWishes(remoteRaw, localPending) {
+    var prev = {};
+    for (var i = 0; i < wishes.length; i++) prev[wishes[i].id] = wishes[i];
+    var out = [];
+    var seen = {};
+    for (var j = 0; j < remoteRaw.length; j++) {
+      var w = normalizeWish(remoteRaw[j]);
+      if (!w || seen[w.id]) continue;
+      seen[w.id] = true;
+      var old = prev[w.id];
+      if (old) { w.ang = old.ang; w.rad = old.rad; w.hy = old.hy; w.hue = old.hue; }
+      out.push(w);
+    }
+    if (localPending && localPending.length) {
+      for (var k = 0; k < localPending.length; k++) {
+        var lw = normalizeWish(localPending[k]);
+        if (!lw || seen[lw.id]) continue;
+        seen[lw.id] = true;
+        var old2 = prev[lw.id];
+        if (old2) { lw.ang = old2.ang; lw.rad = old2.rad; lw.hy = old2.hy; lw.hue = old2.hue; }
+        out.push(lw);
+      }
+    }
+    out.sort(function (a, b) { return b.ts - a.ts; });
+    if (out.length > WISH_MAX_ITEMS) out.length = WISH_MAX_ITEMS;
+    if (wishListSignature(out) === wishListSignature(wishes)) return false;
+    wishes = out;
+    updateWishUI();
+    renderWishWall();
+    return true;
+  }
+  function postWishToCloud(w) {
+    var supa = wishSupabaseOn();
+    var url = supa ? wishSupabaseBase() + '?select=id,name,anon,text,ts' : WISH_API;
+    var headers = wishSupabaseHeaders(true);
+    if (supa) headers['Prefer'] = 'return=representation,resolution=ignore-duplicates';
+    return fetch(url, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ id: w.id, name: w.anon ? '' : w.name, anon: !!w.anon, text: w.text, ts: w.ts })
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (e) {}
+        if (!res.ok) {
+          if (supa && res.status === 409) return { wish: w, duplicate: true };
+          var msg = data && (data.error || data.message) ? (data.error || data.message) : ('发送失败（' + res.status + '）');
+          throw new Error(msg);
+        }
+        if (supa) {
+          if (Array.isArray(data)) return { wish: data[0] || w, duplicate: data.length === 0 };
+          if (data && data.id) return { wish: data };
+          return { wish: w, duplicate: true };
+        }
+        return data;
+      });
+    });
+  }
+  function migrateLocalWishes(pending) {
+    if (wishCloud.migrating || !pending || !pending.length) return;
+    wishCloud.migrating = true;
+    var chain = Promise.resolve();
+    for (var i = 0; i < pending.length; i++) {
+      (function (w) {
+        chain = chain.then(function () { return postWishToCloud(w); });
+      })(pending[i]);
+    }
+    chain.then(function () {
+      wishCloud.migrating = false;
+      try { localStorage.removeItem(WISH_KEY); } catch (e) {}
+      fetchCloudWishes(true);
+    }, function () {
+      wishCloud.migrating = false;
+    });
+  }
+  function fetchCloudWishes(force) {
+    if (typeof fetch !== 'function' || wishCloud.inFlight) return;
+    if (!wishCloud.available && !force) return;
+    var now = Date.now();
+    if (!force && wishCloud.lastSync && now - wishCloud.lastSync < WISH_POLL_MS - 2000) return;
+    wishCloud.inFlight = true;
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 7000) : null;
+    var supa = wishSupabaseOn();
+    var url = supa
+      ? wishSupabaseBase() + '?select=id,name,anon,text,ts&order=ts.desc&limit=' + WISH_MAX_ITEMS
+      : WISH_API + (WISH_API.indexOf('?') < 0 ? '?' : '&') + '_=' + now;
+    var opts = { method: 'GET', cache: 'no-store', headers: wishSupabaseHeaders(false) };
+    if (ctrl) opts.signal = ctrl.signal;
+    fetch(url, opts)
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var ct = res.headers.get('content-type') || '';
+        if (ct.toLowerCase().indexOf('application/json') < 0) throw new Error('not JSON');
+        return res.json();
+      })
+      .then(function (data) {
+        if (timer) clearTimeout(timer);
+        wishCloud.inFlight = false;
+        var arr = Array.isArray(data) ? data : (data && data.wishes);
+        if (!Array.isArray(arr)) throw new Error('bad payload');
+        wishCloud.available = true;
+        wishCloud.lastSync = Date.now();
+        updateWishModeUI();
+        var local = readLocalWishes();
+        var remoteIds = {};
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i] && arr[i].id) remoteIds[String(arr[i].id)] = true;
+        }
+        var pending = [];
+        for (var j = 0; j < local.length; j++) {
+          if (!remoteIds[local[j].id]) pending.push(local[j]);
+        }
+        applyRemoteWishes(arr, pending);
+        if (local.length && !pending.length) {
+          try { localStorage.removeItem(WISH_KEY); } catch (e) {}
+        }
+        if (pending.length) migrateLocalWishes(pending);
+      })
+      .catch(function () {
+        if (timer) clearTimeout(timer);
+        wishCloud.inFlight = false;
+        if (!wishCloud.available) updateWishModeUI();
+      });
+  }
+  function startWishCloudPolling() {
+    if (wishCloud.pollTimer) return;
+    wishCloud.pollTimer = setInterval(function () {
+      if (document.hidden || !wishCloud.available) return;
+      fetchCloudWishes(false);
+    }, WISH_POLL_MS);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && wishCloud.available) fetchCloudWishes(false);
+    });
+  }
+
+  function buildWishSprites() {
+    if (wishGlow.length) return;
+    var colors = [
+      ['255,220,244', '255,120,196'],
+      ['255,242,202', '255,192,96'],
+      ['214,242,255', '120,214,255'],
+      ['238,222,255', '176,138,255']
+    ];
+    for (var i = 0; i < colors.length; i++) {
+      var c = radialSprite(160, [
+        [0, 'rgba(255,255,255,0.98)'],
+        [0.09, 'rgba(' + colors[i][0] + ',0.92)'],
+        [0.26, 'rgba(' + colors[i][1] + ',0.44)'],
+        [0.58, 'rgba(' + colors[i][1] + ',0.12)'],
+        [1, 'rgba(' + colors[i][1] + ',0)']
+      ]);
+      var g = c.getContext('2d');
+      g.globalCompositeOperation = 'lighter';
+      g.translate(80, 80);
+      g.beginPath();
+      for (var k = 0; k < 8; k++) {
+        var ang = k * Math.PI / 4 - Math.PI / 2;
+        var rr = (k % 2) ? 8 : 31;
+        var x1 = Math.cos(ang) * rr, y1 = Math.sin(ang) * rr;
+        if (k === 0) g.moveTo(x1, y1); else g.lineTo(x1, y1);
+      }
+      g.closePath();
+      g.fillStyle = 'rgba(255,255,255,0.95)';
+      g.fill();
+      wishGlow.push(c);
+    }
+  }
+
+  function makeWishLabel(text) {
+    var dpr = Math.max(1, Math.min(2.5, DPR || 1));
+    var key = text + '|' + dpr.toFixed(2);
+    if (wishLabelCache[key]) return wishLabelCache[key];
+    var fs = 11;
+    var font = '400 ' + fs + 'px "Microsoft YaHei", "PingFang SC", "Songti SC", sans-serif';
+    ctx.save();
+    ctx.font = font;
+    var tw = ctx.measureText(text).width;
+    ctx.restore();
+    var padX = 7, ih = 20;
+    var cw = Math.ceil(tw + padX * 2), ch = ih;
+    var c = document.createElement('canvas');
+    c.width = Math.max(2, Math.ceil(cw * dpr));
+    c.height = Math.max(2, Math.ceil(ch * dpr));
+    var g = c.getContext('2d');
+    g.scale(dpr, dpr);
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(255,110,190,0.9)';
+    g.shadowBlur = 5;
+    g.fillStyle = 'rgba(255,232,246,0.92)';
+    g.fillText(text, cw / 2, ch / 2 + 0.5);
+    c._cssW = cw; c._cssH = ch;
+    wishLabelCache[key] = c;
+    return c;
+  }
+
+  function drawWishStars(now) {
+    wishHits.length = 0;
+    if (!wishes.length || !wishGlow.length) return;
+    var count = Math.min(wishes.length, TREE_WISH_LIMIT);
+    var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    var cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    var f = 1100;
+    var items = [];
+    for (var i = 0; i < count; i++) {
+      var w = wishes[i];
+      var a = w.ang + now * 0.00005;
+      var rr = Math.min(R * w.rad, W * 0.46);
+      var wx = Math.cos(a) * rr, wz = Math.sin(a) * rr;
+      var wy = w.hy * Ht;
+      var x1 = wx * cosY - wz * sinY;
+      var z1 = wx * sinY + wz * cosY;
+      var y1 = wy * cosP - z1 * sinP;
+      var z2 = wy * sinP + z1 * cosP;
+      var sc = f / (f + z2);
+      items.push({
+        w: w, order: i, z: z2, sc: sc,
+        sx: cx + x1 * sc * zoom, sy: cy + y1 * sc * zoom
+      });
+    }
+    items.sort(function (p, q) { return q.z - p.z; });
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var depth = clamp((it.sc - 0.74) / 0.58, 0, 1);
+      var twk = 0.72 + 0.28 * Math.sin(now * 0.0021 + it.w.ang * 5.0);
+      var alpha = (0.28 + 0.72 * depth) * twk;
+      var s = clamp(Ht * 0.026 * it.sc * zoom, 11, 36) * (0.9 + 0.12 * twk);
+      it.s = s; it.depth = depth; it.alpha = alpha;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(wishGlow[it.w.hue % wishGlow.length], it.sx - s, it.sy - s, s * 2, s * 2);
+      wishHits.push({ id: it.w.id, x: it.sx, y: it.sy, r: Math.max(16, s * 0.95) });
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (var k2 = 0; k2 < items.length; k2++) {
+      var it2 = items[k2];
+      if (it2.order >= WISH_LABEL_LIMIT || it2.depth < 0.16) continue;
+      var label = it2.w.anon ? '匿名' : (it2.w.name || '匿名');
+      if (label.length > 16) label = label.slice(0, 15) + '…';
+      var lab = makeWishLabel(label);
+      ctx.globalAlpha = clamp(it2.alpha * 0.82, 0, 1);
+      ctx.drawImage(lab, it2.sx - lab._cssW / 2, it2.sy + it2.s + 1, lab._cssW, lab._cssH);
+    }
+    ctx.restore();
+  }
+
+  function wishAt(x, y) {
+    var best = null, bestD = 1e9;
+    for (var i = 0; i < wishHits.length; i++) {
+      var h = wishHits[i];
+      var dx = x - h.x, dy = y - h.y;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= h.r && d < bestD) { best = h; bestD = d; }
+    }
+    return best;
+  }
+
+  function clearWishError() {
+    if (wishEls.error) { wishEls.error.textContent = ''; wishEls.error.classList.remove('show'); }
+  }
+  function showWishError(msg) {
+    if (!wishEls.error) return;
+    wishEls.error.textContent = msg;
+    wishEls.error.classList.add('show');
+  }
+  function updateWishCounter() {
+    if (!wishEls.text || !wishEls.counter) return;
+    wishEls.counter.textContent = wishEls.text.value.length + '/' + WISH_MAX_TEXT;
+  }
+  function updateWishAnon() {
+    if (!wishEls.anon || !wishEls.name) return;
+    var anon = wishEls.anon.checked;
+    wishEls.name.disabled = anon;
+    wishEls.name.placeholder = anon ? '匿名发布 · 不显示名字' : '怎么称呼你？';
+  }
+  function updateWishUI() {
+    var n = wishes.length;
+    if (wishEls.badge) wishEls.badge.textContent = n > 99 ? '99+' : String(n);
+    if (wishEls.btn) wishEls.btn.classList.toggle('has-wishes', n > 0);
+    if (wishEls.tabCount) wishEls.tabCount.textContent = String(n);
+  }
+  function renderWishWall() {
+    var wall = wishEls.wall;
+    if (!wall) return;
+    while (wall.firstChild) wall.removeChild(wall.firstChild);
+    if (!wishes.length) {
+      var empty = document.createElement('div');
+      empty.className = 'wish-empty';
+      var star = document.createElement('span');
+      star.className = 'wish-empty-star';
+      star.setAttribute('aria-hidden', 'true');
+      star.textContent = '✧';
+      empty.appendChild(star);
+      var line = document.createElement('div');
+      line.textContent = '还没有心愿。挂上第一颗星星吧。';
+      empty.appendChild(line);
+      var go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'wish-empty-btn';
+      go.textContent = '去写心愿';
+      go.addEventListener('click', function () {
+        switchWishTab('write');
+        setTimeout(focusWishField, 30);
+      });
+      empty.appendChild(go);
+      wall.appendChild(empty);
+      if (wishEls.foot) wishEls.foot.style.display = 'none';
+      return;
+    }
+    if (wishEls.foot) wishEls.foot.style.display = '';
+    for (var i = 0; i < wishes.length; i++) {
+      var w = wishes[i];
+      var item = document.createElement('article');
+      item.className = 'wish-item';
+      item.setAttribute('data-id', w.id);
+      var head = document.createElement('div');
+      head.className = 'wish-item-head';
+      var nameEl = document.createElement('span');
+      nameEl.className = 'wish-item-name' + (w.anon ? ' anon' : '');
+      nameEl.textContent = w.anon ? '匿名' : (w.name || '匿名');
+      var timeEl = document.createElement('span');
+      timeEl.className = 'wish-item-time';
+      timeEl.textContent = wishTime(w.ts);
+      head.appendChild(nameEl);
+      head.appendChild(timeEl);
+      var textEl = document.createElement('p');
+      textEl.className = 'wish-item-text';
+      textEl.textContent = w.text;
+      item.appendChild(head);
+      item.appendChild(textEl);
+      wall.appendChild(item);
+    }
+  }
+  function highlightWish(id) {
+    if (!wishEls.wall || !id) return;
+    var items = wishEls.wall.querySelectorAll('.wish-item');
+    var target = null;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].getAttribute('data-id') === id) { target = items[i]; break; }
+    }
+    if (!target) return;
+    target.classList.add('flash');
+    target.tabIndex = -1;
+    try { target.focus({ preventScroll: true }); } catch (e) {}
+    if (target.scrollIntoView) {
+      try { target.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      catch (e2) { target.scrollIntoView(); }
+    }
+    setTimeout(function () { if (target) target.classList.remove('flash'); }, 2200);
+  }
+  function switchWishTab(tab, focusId) {
+    wishTab = tab === 'wall' ? 'wall' : 'write';
+    var isWrite = wishTab === 'write';
+    if (wishEls.writePane) wishEls.writePane.hidden = !isWrite;
+    if (wishEls.wallPane) wishEls.wallPane.hidden = isWrite;
+    if (wishEls.tabWrite) {
+      wishEls.tabWrite.classList.toggle('active', isWrite);
+      wishEls.tabWrite.setAttribute('aria-selected', isWrite ? 'true' : 'false');
+      wishEls.tabWrite.tabIndex = isWrite ? 0 : -1;
+    }
+    if (wishEls.tabWall) {
+      wishEls.tabWall.classList.toggle('active', !isWrite);
+      wishEls.tabWall.setAttribute('aria-selected', isWrite ? 'false' : 'true');
+      wishEls.tabWall.tabIndex = isWrite ? -1 : 0;
+    }
+    if (!isWrite) {
+      renderWishWall();
+      if (focusId) highlightWish(focusId);
+    }
+  }
+  function focusWishField() {
+    if (!wishOpen || wishTab !== 'write') return;
+    if (wishEls.anon && wishEls.anon.checked) {
+      if (wishEls.text) wishEls.text.focus();
+    } else if (wishEls.name) {
+      wishEls.name.focus();
+    }
+  }
+  function openWishModal(tab, focusId) {
+    if (!wishEls.modal) return;
+    if (wishOpen) { switchWishTab(tab || wishTab, focusId); return; }
+    wishOpen = true;
+    wishReturnFocus = document.activeElement;
+    if (wishCloseTimer) { clearTimeout(wishCloseTimer); wishCloseTimer = null; }
+    wishEls.modal.hidden = false;
+    void wishEls.modal.offsetWidth;
+    wishEls.modal.classList.add('open');
+    switchWishTab(tab || 'write', focusId);
+    fetchCloudWishes(true);
+    setTimeout(function () {
+      if (!wishOpen) return;
+      if (wishTab === 'write') focusWishField();
+      else if (focusId) highlightWish(focusId);
+      else if (wishEls.tabWall) wishEls.tabWall.focus();
+    }, 80);
+  }
+  function closeWishModal() {
+    if (!wishOpen || !wishEls.modal) return;
+    wishOpen = false;
+    wishEls.modal.classList.remove('open');
+    if (wishCloseTimer) clearTimeout(wishCloseTimer);
+    wishCloseTimer = setTimeout(function () {
+      if (!wishOpen && wishEls.modal) wishEls.modal.hidden = true;
+    }, 250);
+    if (wishReturnFocus && typeof wishReturnFocus.focus === 'function') {
+      try { wishReturnFocus.focus({ preventScroll: true }); } catch (e) { try { wishReturnFocus.focus(); } catch (e2) {} }
+    }
+    wishReturnFocus = null;
+  }
+  function trapWishFocus(e) {
+    if (e.key !== 'Tab' || !wishEls.modal) return;
+    var nodes = wishEls.modal.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])');
+    var list = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      if (nd.disabled) continue;
+      if (!nd.getClientRects || nd.getClientRects().length === 0) continue;
+      list.push(nd);
+    }
+    if (!list.length) return;
+    var first = list[0], lastEl = list[list.length - 1];
+    var active = document.activeElement;
+    var idx = list.indexOf(active);
+    if (idx === -1) {
+      e.preventDefault();
+      (e.shiftKey ? lastEl : first).focus();
+      return;
+    }
+    if (e.shiftKey && idx === 0) { e.preventDefault(); lastEl.focus(); }
+    else if (!e.shiftKey && idx === list.length - 1) { e.preventDefault(); first.focus(); }
+  }
+  function toastWish(msg) {
+    if (!wishEls.toast) return;
+    wishEls.toast.textContent = msg;
+    wishEls.toast.classList.add('show');
+    if (wishToastTimer) clearTimeout(wishToastTimer);
+    wishToastTimer = setTimeout(function () {
+      if (wishEls.toast) wishEls.toast.classList.remove('show');
+    }, 2600);
+  }
+  function celebrateWish() {
+    initAudio();
+    if (AC) {
+      chord([noteFreq(2), noteFreq(5), noteFreq(7), noteFreq(9)], 0.16, 1.7, 70);
+      chime(1046.5, 0.09, 1.1);
+    }
+    var sx = cx, sy = cy - Ht * 0.26;
+    waves.push({ x: sx, y: sy, t: 0, max: 1.0, r: Math.max(W, H) * 0.32 });
+    bigWaves.push({ x: sx, y: sy, t: 0, max: 1.15, r: Math.max(W, H) * 0.8 });
+    flashAmt = Math.max(flashAmt, 0.45);
+    flashX = sx; flashY = sy;
+    shake = Math.min(1, shake + 0.2);
+    blastAll(0.3);
+  }
+  function submitWish() {
+    if (!wishEls.form || wishSending) return;
+    clearWishError();
+    var text = wishEls.text ? wishEls.text.value.replace(/\r\n/g, '\n').trim() : '';
+    var anon = !!(wishEls.anon && wishEls.anon.checked);
+    var name = wishEls.name ? wishEls.name.value.replace(/\s+/g, ' ').trim() : '';
+    if (!text) {
+      showWishError('先写下一句想说的话吧');
+      if (wishEls.text) wishEls.text.focus();
+      return;
+    }
+    if (!anon && !name) {
+      showWishError('请填写名字，或开启「匿名发布」');
+      if (wishEls.name) wishEls.name.focus();
+      return;
+    }
+    var w = newWish(name, text, anon);
+    if (!w) return;
+
+    if (wishCloud.available) {
+      wishSending = true;
+      if (wishEls.submit) { wishEls.submit.disabled = true; wishEls.submit.textContent = '发送中…'; }
+      var finish = function () {
+        wishSending = false;
+        if (wishEls.submit) { wishEls.submit.disabled = false; wishEls.submit.textContent = '挂上圣诞树'; }
+      };
+      postWishToCloud(w).then(function (data) {
+        var saved = data && data.wish ? normalizeWish(data.wish) : null;
+        if (!saved) saved = w;
+        else { saved.ang = w.ang; saved.rad = w.rad; saved.hy = w.hy; saved.hue = w.hue; }
+        var exists = false;
+        for (var i = 0; i < wishes.length; i++) if (wishes[i].id === saved.id) { exists = true; break; }
+        if (!exists) {
+          wishes.unshift(saved);
+          wishes.sort(function (a, b) { return b.ts - a.ts; });
+          if (wishes.length > WISH_MAX_ITEMS) wishes.length = WISH_MAX_ITEMS;
+        }
+        if (wishEls.form) wishEls.form.reset();
+        updateWishAnon();
+        updateWishCounter();
+        updateWishUI();
+        switchWishTab('wall', saved.id);
+        toastWish('心愿已发布，所有人都能看到 ✦');
+        celebrateWish();
+        fetchCloudWishes(true);
+        finish();
+      }, function (err) {
+        showWishError(err && err.message ? err.message : '发送失败，请稍后再试');
+        finish();
+      });
+      return;
+    }
+
+    wishes.unshift(w);
+    if (wishes.length > WISH_MAX_ITEMS) wishes.length = WISH_MAX_ITEMS;
+    var savedLocal = saveWishes();
+    if (wishEls.form) wishEls.form.reset();
+    updateWishAnon();
+    updateWishCounter();
+    updateWishUI();
+    switchWishTab('wall', w.id);
+    toastWish(savedLocal ? '心愿已挂上圣诞树 ✦' : '心愿已挂上圣诞树（未能保存到本地）');
+    celebrateWish();
+  }
+  function bindWishUI() {
+    wishEls.btn = document.getElementById('btnWish');
+    wishEls.badge = document.getElementById('wishBadge');
+    wishEls.modal = document.getElementById('wishModal');
+    wishEls.close = document.getElementById('wishClose');
+    wishEls.form = document.getElementById('wishForm');
+    wishEls.name = document.getElementById('wishName');
+    wishEls.anon = document.getElementById('wishAnon');
+    wishEls.text = document.getElementById('wishText');
+    wishEls.counter = document.getElementById('wishCounter');
+    wishEls.error = document.getElementById('wishError');
+    wishEls.submit = document.getElementById('wishSubmit');
+    wishEls.tabWrite = document.getElementById('wishTabWrite');
+    wishEls.tabWall = document.getElementById('wishTabWall');
+    wishEls.tabCount = document.getElementById('wishTabCount');
+    wishEls.writePane = document.getElementById('wishWritePane');
+    wishEls.wallPane = document.getElementById('wishWallPane');
+    wishEls.wall = document.getElementById('wishWall');
+    wishEls.foot = document.getElementById('wishWallFoot');
+    wishEls.note = document.getElementById('wishNote');
+    wishEls.live = document.getElementById('wishLive');
+    wishEls.toast = document.getElementById('wishToast');
+    if (!wishEls.modal) return;
+
+    if (wishEls.btn) {
+      wishEls.btn.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        initAudio();
+        openWishModal('write');
+      });
+    }
+    if (wishEls.close) wishEls.close.addEventListener('click', function () { closeWishModal(); });
+    var backs = wishEls.modal.querySelectorAll('[data-wish-close]');
+    for (var i = 0; i < backs.length; i++) {
+      backs[i].addEventListener('click', function () { closeWishModal(); });
+    }
+    if (wishEls.form) {
+      wishEls.form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        submitWish();
+      });
+    }
+    if (wishEls.name) wishEls.name.addEventListener('input', clearWishError);
+    if (wishEls.text) {
+      wishEls.text.addEventListener('input', function () { updateWishCounter(); clearWishError(); });
+      wishEls.text.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+          ev.preventDefault();
+          if (wishEls.submit) wishEls.submit.click();
+        }
+      });
+    }
+    if (wishEls.anon) wishEls.anon.addEventListener('change', function () { updateWishAnon(); clearWishError(); });
+    if (wishEls.tabWrite) {
+      wishEls.tabWrite.addEventListener('click', function () {
+        switchWishTab('write');
+        setTimeout(focusWishField, 30);
+      });
+      wishEls.tabWrite.addEventListener('keydown', function (ev) {
+        if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
+          ev.preventDefault();
+          switchWishTab('wall');
+          if (wishEls.tabWall) wishEls.tabWall.focus();
+        }
+      });
+    }
+    if (wishEls.tabWall) {
+      wishEls.tabWall.addEventListener('click', function () { switchWishTab('wall'); });
+      wishEls.tabWall.addEventListener('keydown', function (ev) {
+        if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
+          ev.preventDefault();
+          switchWishTab('write');
+          if (wishEls.tabWrite) wishEls.tabWrite.focus();
+        }
+      });
+    }
+    wishEls.modal.addEventListener('keydown', trapWishFocus);
+    updateWishAnon();
+    updateWishCounter();
+  }
+
+  loadWishes();
+  buildWishSprites();
+  bindWishUI();
+  renderWishWall();
+  updateWishUI();
+  updateWishModeUI();
+  fetchCloudWishes(true);
+  startWishCloudPolling();
+
+  // ---------- christmas cheer ----------
+  var CHEER_NO_LIMIT = 7;
+  var CHEER_REPLIES = [
+    '“不要”好像有点害羞。',
+    '再想一想嘛。',
+    '不要走，我还没说完。',
+    '我会有一点点难过的。',
+    '你看，「好呀」都变大了。',
+    '「不要」正在往后躲。',
+    '再点它一次，它就要叛变了。',
+    '呃……「不要」好像已经同意了。'
+  ];
+  var CHEER_MELODY = [523.25, 659.25, 783.99, 1046.5, 880.0, 1046.5, 1318.51, 1174.66];
+  var cheerOpen = false, cheerBusy = false, cheerNoCount = 0;
+  var cheerYesScale = 1, cheerNoScale = 1;
+  var cheerReturnFocus = null, cheerCloseTimer = null;
+  var cheerEls = {};
+
+  function cheerDateText() {
+    var d = new Date();
+    return d.getFullYear() + ' 年 ' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
+  }
+  function playCheerMelody() {
+    for (var i = 0; i < CHEER_MELODY.length; i++) {
+      (function (freq, idx) {
+        setTimeout(function () { chime(freq, 0.075, 1.5); }, 650 + idx * 150);
+      })(CHEER_MELODY[i], i);
+    }
+  }
+  function createCheerBits(n) {
+    var host = document.getElementById('cheerConfetti');
+    if (!host) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var chars = ['❄', '✦', '★', '✧', '❅', '·'];
+    var colors = ['#ffffff', '#ffe3a3', '#ffd36b', '#ff8e8e', '#b7f0cf', '#ffd9dc'];
+    var count = n || 30;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < count; i++) {
+      var b = document.createElement('span');
+      b.className = 'cheer-bit';
+      b.textContent = chars[Math.floor(Math.random() * chars.length)];
+      b.style.left = (Math.random() * 100).toFixed(2) + 'vw';
+      b.style.fontSize = (12 + Math.random() * 20).toFixed(1) + 'px';
+      b.style.color = colors[Math.floor(Math.random() * colors.length)];
+      b.style.setProperty('--dx', ((Math.random() * 2 - 1) * 120).toFixed(0) + 'px');
+      b.style.setProperty('--rot', ((Math.random() * 2 - 1) * 240).toFixed(0) + 'deg');
+      b.style.setProperty('--dur', (5 + Math.random() * 3.5).toFixed(2) + 's');
+      b.style.setProperty('--op', (0.55 + Math.random() * 0.4).toFixed(2));
+      b.style.animationDelay = (Math.random() * 0.7).toFixed(2) + 's';
+      b.addEventListener('animationend', function () {
+        if (this.parentNode) this.parentNode.removeChild(this);
+      });
+      frag.appendChild(b);
+    }
+    host.appendChild(frag);
+  }
+
+  function restartCheerStamp() {
+    var st = cheerEls.modal ? cheerEls.modal.querySelector('.cheer-stamp') : null;
+    if (!st) return;
+    st.style.animation = 'none';
+    void st.offsetWidth;
+    st.style.animation = '';
+  }
+  function showCheerView(view) {
+    var result = view === 'result';
+    if (cheerEls.ask) cheerEls.ask.hidden = result;
+    if (cheerEls.result) cheerEls.result.hidden = !result;
+    if (cheerEls.card) cheerEls.card.setAttribute('aria-labelledby', result ? 'cheerResultTitle' : 'cheerTitle');
+  }
+  function resetCheerAsk() {
+    cheerNoCount = 0;
+    cheerYesScale = 1;
+    cheerNoScale = 1;
+    cheerBusy = false;
+    if (cheerEls.stage) {
+      cheerEls.stage.style.setProperty('--cheer-yes-scale', '1');
+      cheerEls.stage.style.setProperty('--cheer-no-scale', '1');
+    }
+    if (cheerEls.yes) cheerEls.yes.disabled = false;
+    if (cheerEls.no) {
+      cheerEls.no.disabled = false;
+      cheerEls.no.textContent = '不要';
+      cheerEls.no.style.left = '';
+      cheerEls.no.style.top = '';
+    }
+    if (cheerEls.reply) cheerEls.reply.textContent = CHEER_REPLIES[0];
+  }
+  function setCheerButtonState() {
+    if (cheerEls.btn) {
+      cheerEls.btn.classList.toggle('accepted', cheerAccepted);
+      cheerEls.btn.title = cheerAccepted ? '快乐已签收 · 查看祝福 (X)' : '收下圣诞祝福 (X)';
+    }
+    if (cheerEls.btnIco) cheerEls.btnIco.textContent = cheerAccepted ? '★' : '✦';
+    if (cheerEls.btnTxt) cheerEls.btnTxt.textContent = cheerAccepted ? '已签收' : '收祝福';
+  }
+  function placeCheerNo() {
+    if (!cheerEls.stage || !cheerEls.yes || !cheerEls.no) return;
+    if (cheerEls.ask && cheerEls.ask.hidden) return;
+    var sw = cheerEls.stage.clientWidth, sh = cheerEls.stage.clientHeight;
+    if (!sw || !sh) return;
+    var ys = cheerYesScale, ns = cheerNoScale;
+    var yw = cheerEls.yes.offsetWidth * ys, yh = cheerEls.yes.offsetHeight * ys;
+    var nw = cheerEls.no.offsetWidth * ns, nh = cheerEls.no.offsetHeight * ns;
+    var pad = 6;
+    var minX = pad + nw / 2, maxX = Math.max(minX, sw - pad - nw / 2);
+    var minY = pad + nh / 2, maxY = Math.max(minY, sh - pad - nh / 2);
+    var prevX = parseFloat(cheerEls.no.style.left), prevY = parseFloat(cheerEls.no.style.top);
+    var prevValid = isFinite(prevX) && isFinite(prevY);
+    var best = null, bestScore = -1;
+    for (var t = 0; t < 90; t++) {
+      var cx2 = minX + Math.random() * (maxX - minX);
+      var cy2 = minY + Math.random() * (maxY - minY);
+      var gapX = Math.max(Math.abs(cx2 - sw / 2) - (yw + nw) / 2, 0);
+      var gapY = Math.max(Math.abs(cy2 - sh / 2) - (yh + nh) / 2, 0);
+      var sep = Math.sqrt(gapX * gapX + gapY * gapY);
+      var jumped = prevValid ? Math.sqrt((cx2 - prevX) * (cx2 - prevX) + (cy2 - prevY) * (cy2 - prevY)) : 0;
+      if (sep >= 12 && jumped >= (prevValid ? 22 : 0)) { best = { x: cx2, y: cy2 }; break; }
+      var score = sep + Math.min(jumped, 80) * 0.02;
+      if (score > bestScore) { bestScore = score; best = { x: cx2, y: cy2 }; }
+    }
+    if (!best) best = { x: maxX, y: maxY };
+    if (!prevValid) {
+      var tr = cheerEls.no.style.transition;
+      cheerEls.no.style.transition = 'none';
+      cheerEls.no.style.left = best.x + 'px';
+      cheerEls.no.style.top = best.y + 'px';
+      void cheerEls.no.offsetWidth;
+      cheerEls.no.style.transition = tr;
+    } else {
+      cheerEls.no.style.left = best.x + 'px';
+      cheerEls.no.style.top = best.y + 'px';
+    }
+  }
+  function cheerNoClick() {
+    if (cheerBusy || cheerAccepted) return;
+    if (cheerNoCount >= CHEER_NO_LIMIT) { acceptCheer(); return; }
+    cheerNoCount++;
+    cheerYesScale = Math.min(1.9, 1 + cheerNoCount * 0.1);
+    cheerNoScale = Math.max(0.52, 1 - cheerNoCount * 0.065);
+    if (cheerEls.stage) {
+      cheerEls.stage.style.setProperty('--cheer-yes-scale', cheerYesScale.toFixed(3));
+      cheerEls.stage.style.setProperty('--cheer-no-scale', cheerNoScale.toFixed(3));
+    }
+    if (cheerNoCount >= CHEER_NO_LIMIT && cheerEls.no) cheerEls.no.textContent = '……好吧';
+    if (cheerEls.reply) cheerEls.reply.textContent = CHEER_REPLIES[Math.min(cheerNoCount, CHEER_REPLIES.length - 1)];
+    placeCheerNo();
+    if (AC) chime(noteFreq(Math.max(0, 8 - cheerNoCount)), 0.055, 0.45);
+  }
+  function acceptCheer() {
+    if (cheerBusy || cheerAccepted) return;
+    cheerBusy = true;
+    cheerAccepted = true;
+    initAudio();
+    if (touring) {
+      stopTour();
+      var tourBtn2 = document.getElementById('btnTour');
+      if (tourBtn2) { tourBtn2.textContent = '▶'; tourBtn2.style.opacity = '1'; }
+    }
+    setCheerButtonState();
+    if (cheerEls.date) cheerEls.date.textContent = cheerDateText();
+    showCheerView('result');
+    restartCheerStamp();
+    applyShape('tree');
+    flashAmt = Math.max(flashAmt, 0.6);
+    flashX = cx; flashY = cy;
+    shake = Math.min(1, shake + 0.3);
+    bigWaves.push({ x: cx, y: cy, t: 0, max: 1.2, r: Math.max(W, H) * 0.8 });
+    if (AC) playCheerMelody();
+    setTimeout(function () {
+      cheerBusy = false;
+      if (cheerOpen && cheerEls.accept && cheerEls.result && !cheerEls.result.hidden) {
+        try { cheerEls.accept.focus(); } catch (e) {}
+      }
+    }, 240);
+  }
+  function acceptCheerMoment() {
+    closeCheerModal();
+    createCheerBits(32);
+    flashAmt = Math.max(flashAmt, 0.45);
+    flashX = cx; flashY = cy;
+    shake = Math.min(1, shake + 0.18);
+    bigWaves.push({ x: cx, y: cy, t: 0, max: 1.25, r: Math.max(W, H) * 0.9 });
+    if (AC) chord([523.25, 659.25, 783.99, 1046.5], 0.14, 1.9, 75);
+  }
+  function shareCheer() {
+    var url = location.href;
+    try {
+      var u = new URL(location.href);
+      u.searchParams.delete('t');
+      u.searchParams.set('cheer', '1');
+      u.hash = '';
+      url = u.href;
+    } catch (e) {}
+    var data = { title: '圣诞快乐 ✦', text: '收下这份圣诞快乐，也把它分享给更多人。', url: url };
+    if (navigator.share) {
+      try {
+        navigator.share(data).catch(function () {});
+        return;
+      } catch (e) {}
+    }
+    function copyFallback() {
+      var ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      return ok;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        toastWish('链接已复制，去分享给朋友吧 ✦');
+      }, function () {
+        if (copyFallback()) toastWish('链接已复制，去分享给朋友吧 ✦');
+        else toastWish('复制失败，请复制地址栏中的链接');
+      });
+    } else if (copyFallback()) {
+      toastWish('链接已复制，去分享给朋友吧 ✦');
+    } else {
+      toastWish('复制失败，请复制地址栏中的链接');
+    }
+  }
+  function openCheerModal() {
+    if (!cheerEls.modal || cheerOpen) return;
+    cheerOpen = true;
+    cheerReturnFocus = document.activeElement;
+    if (cheerCloseTimer) { clearTimeout(cheerCloseTimer); cheerCloseTimer = null; }
+    if (cheerAccepted) {
+      if (cheerEls.date) cheerEls.date.textContent = cheerDateText();
+      showCheerView('result');
+    } else {
+      resetCheerAsk();
+      showCheerView('ask');
+    }
+    cheerEls.modal.hidden = false;
+    void cheerEls.modal.offsetWidth;
+    cheerEls.modal.classList.add('open');
+    initAudio();
+    setTimeout(function () {
+      if (!cheerOpen) return;
+      if (cheerAccepted) {
+        restartCheerStamp();
+        if (cheerEls.accept) cheerEls.accept.focus();
+      } else {
+        placeCheerNo();
+        if (cheerEls.yes) cheerEls.yes.focus();
+      }
+    }, 90);
+  }
+  function closeCheerModal() {
+    if (!cheerOpen || !cheerEls.modal) return;
+    cheerOpen = false;
+    cheerEls.modal.classList.remove('open');
+    if (cheerCloseTimer) clearTimeout(cheerCloseTimer);
+    cheerCloseTimer = setTimeout(function () {
+      if (!cheerOpen && cheerEls.modal) cheerEls.modal.hidden = true;
+    }, 260);
+    if (cheerReturnFocus && typeof cheerReturnFocus.focus === 'function') {
+      try { cheerReturnFocus.focus({ preventScroll: true }); } catch (e) { try { cheerReturnFocus.focus(); } catch (e2) {} }
+    }
+    cheerReturnFocus = null;
+  }
+  function trapCheerFocus(e) {
+    if (e.key !== 'Tab' || !cheerEls.modal) return;
+    var nodes = cheerEls.modal.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])');
+    var list = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var nd = nodes[i];
+      if (nd.disabled) continue;
+      if (!nd.getClientRects || nd.getClientRects().length === 0) continue;
+      list.push(nd);
+    }
+    if (!list.length) return;
+    var first = list[0], lastEl = list[list.length - 1];
+    var active = document.activeElement;
+    var idx = list.indexOf(active);
+    if (idx === -1) { e.preventDefault(); (e.shiftKey ? lastEl : first).focus(); return; }
+    if (e.shiftKey && idx === 0) { e.preventDefault(); lastEl.focus(); }
+    else if (!e.shiftKey && idx === list.length - 1) { e.preventDefault(); first.focus(); }
+  }
+  function bindCheerUI() {
+    cheerEls.btn = document.getElementById('btnCheer');
+    cheerEls.btnIco = document.getElementById('cheerBtnIco');
+    cheerEls.btnTxt = document.getElementById('cheerBtnTxt');
+    cheerEls.modal = document.getElementById('cheerModal');
+    cheerEls.card = document.getElementById('cheerCard');
+    cheerEls.close = document.getElementById('cheerClose');
+    cheerEls.ask = document.getElementById('cheerAsk');
+    cheerEls.result = document.getElementById('cheerResult');
+    cheerEls.stage = document.getElementById('cheerStage');
+    cheerEls.yes = document.getElementById('cheerYes');
+    cheerEls.no = document.getElementById('cheerNo');
+    cheerEls.reply = document.getElementById('cheerReply');
+    cheerEls.accept = document.getElementById('cheerAccept');
+    cheerEls.share = document.getElementById('cheerShare');
+    cheerEls.date = document.getElementById('cheerDate');
+    if (!cheerEls.modal) return;
+    if (cheerEls.btn) {
+      cheerEls.btn.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        initAudio();
+        openCheerModal();
+      });
+    }
+    if (cheerEls.close) cheerEls.close.addEventListener('click', function () { closeCheerModal(); });
+    var backs = cheerEls.modal.querySelectorAll('[data-cheer-close]');
+    for (var i = 0; i < backs.length; i++) {
+      backs[i].addEventListener('click', function () { closeCheerModal(); });
+    }
+    if (cheerEls.yes) {
+      cheerEls.yes.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        acceptCheer();
+      });
+    }
+    if (cheerEls.no) {
+      cheerEls.no.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        cheerNoClick();
+      });
+    }
+    if (cheerEls.accept) {
+      cheerEls.accept.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        acceptCheerMoment();
+      });
+    }
+    if (cheerEls.share) {
+      cheerEls.share.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        shareCheer();
+      });
+    }
+    cheerEls.modal.addEventListener('keydown', trapCheerFocus);
+    window.addEventListener('resize', function () {
+      if (cheerOpen && !cheerAccepted) {
+        setTimeout(function () { if (cheerOpen && !cheerAccepted) placeCheerNo(); }, 160);
+      }
+    });
+    setCheerButtonState();
+  }
+
+  bindCheerUI();
 
   // ---- loop ----
   var last = 0;
@@ -1629,7 +3337,10 @@
   window.__xmas = {
     shape: function (id) { applyShape(id, { silent: true }); },
     shapes: SHAPES.map(function (s) { return s.id; }),
-    music: function () { return { on: musicOn, step: musicStep, ctx: AC ? AC.state : 'none', gain: musicGain ? musicGain.gain.value : -1 }; }
+    music: function () { return { on: musicOn, step: musicStep, ctx: AC ? AC.state : 'none', gain: musicGain ? musicGain.gain.value : -1 }; },
+    wishes: function () { return wishes.map(function (w) { return { id: w.id, name: w.name, anon: w.anon, text: w.text, ts: w.ts }; }); },
+    stars: function () { return wishHits.map(function (h) { return { id: h.id, x: h.x, y: h.y, r: h.r }; }); },
+    cheer: function () { return { accepted: cheerAccepted, open: cheerOpen, noCount: cheerNoCount, shape: shapeName }; }
   };
 
   resize();
@@ -1647,6 +3358,10 @@
   }
   if (stillT !== null && !isNaN(stillT)) {
     for (var sp2 = 0; sp2 < N; sp2++) { px[sp2] = tx[sp2]; py[sp2] = ty[sp2]; pz[sp2] = tz[sp2]; }
+  }
+
+  if (qs.has('cheer') && (stillT === null || isNaN(stillT))) {
+    setTimeout(function () { openCheerModal(); }, 1000);
   }
 
   if (stillT === null || isNaN(stillT)) {
